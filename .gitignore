@@ -30,3 +30,6 @@ Thumbs.db
 secrets/
 *service-account*.json
 credentials.json
+
+# Word lock files
+~$*
