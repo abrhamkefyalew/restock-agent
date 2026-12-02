@@ -1,0 +1,1 @@
+run_id,started_at,finished_at,trigger,skus_scanned,skus_at_risk,pos_drafted,model,input_tokens,output_tokens,status,error

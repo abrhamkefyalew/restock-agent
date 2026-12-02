@@ -1,0 +1,420 @@
+openapi: 3.1.0
+info:
+  title: Restock Agent API
+  version: 1.0.0
+  description: |
+    Inventory and supplier restock agent. The API owns all logic, validation,
+    retries and idempotency. The web app is a control surface only and generates
+    its typed client from this document.
+servers:
+  - url: http://localhost:4000
+    description: local
+  - url: https://restock-agent-api.onrender.com
+    description: production
+
+tags:
+  - name: health
+  - name: inventory
+  - name: agent
+  - name: purchase-orders
+  - name: cron
+  - name: settings
+
+paths:
+  /api/health:
+    get:
+      tags: [health]
+      summary: Liveness plus which integrations are configured
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, time]
+                properties:
+                  status: { type: string, enum: [ok] }
+                  service: { type: string }
+                  time: { type: string, format: date-time }
+                  config:
+                    type: object
+                    additionalProperties: { type: boolean }
+
+  /api/inventory:
+    get:
+      tags: [inventory]
+      summary: All SKUs with computed cover
+      parameters:
+        - name: risk
+          in: query
+          schema: { type: string, enum: [all, at_risk, healthy], default: all }
+        - name: q
+          in: query
+          description: Free text match on sku or name
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, summary]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/InventoryItem' }
+                  summary: { $ref: '#/components/schemas/InventorySummary' }
+
+  /api/inventory/{sku}:
+    get:
+      tags: [inventory]
+      summary: One SKU
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryItem' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/agent/run:
+    post:
+      tags: [agent]
+      summary: Trigger a restock scan now
+      description: |
+        Runs the deterministic risk scan, asks Gemini for quantity, priority and
+        rationale on at-risk SKUs only, applies guardrails, and writes draft
+        purchase orders with status pending_approval. Never sends anything.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dryRun:
+                  type: boolean
+                  default: false
+                  description: Compute and return drafts without writing to the sheet
+      responses:
+        '201':
+          description: Scan complete
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunResult' }
+        '409':
+          description: A scan is already running
+
+  /api/agent/runs:
+    get:
+      tags: [agent]
+      summary: Recent runs
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Run' }
+
+  /api/agent/runs/{runId}:
+    get:
+      tags: [agent]
+      summary: One run with the purchase orders it produced
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run, purchaseOrders]
+                properties:
+                  run: { $ref: '#/components/schemas/Run' }
+                  purchaseOrders:
+                    type: array
+                    items: { $ref: '#/components/schemas/PurchaseOrder' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/purchase-orders:
+    get:
+      tags: [purchase-orders]
+      summary: Purchase orders, newest first
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending_approval, approved, rejected, sent, delivered, failed]
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PurchaseOrder' }
+
+  /api/purchase-orders/{poId}:
+    get:
+      tags: [purchase-orders]
+      summary: One purchase order
+      parameters:
+        - name: poId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseOrder' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/purchase-orders/{poId}/approve:
+    post:
+      tags: [purchase-orders]
+      summary: Approve and dispatch
+      description: |
+        Marks the PO approved, sends the supplier email through the configured
+        provider, books the delivery follow-up on the calendar and appends to the
+        activity log. Idempotent - approving an already-sent PO returns the
+        existing state instead of sending twice.
+      parameters:
+        - name: poId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Approved and dispatched
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseOrder' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Already sent, or rejected
+
+  /api/purchase-orders/{poId}/reject:
+    post:
+      tags: [purchase-orders]
+      summary: Reject a draft
+      parameters:
+        - name: poId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 500 }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseOrder' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/cron/stock-check:
+    post:
+      tags: [cron]
+      summary: Scheduled entry point
+      description: |
+        Called by GitHub Actions at 03:00 UTC. Requires
+        `Authorization: Bearer $CRON_SECRET`. Behaves like POST /api/agent/run.
+      security:
+        - cronSecret: []
+      responses:
+        '201':
+          description: Scan complete
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunResult' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/settings:
+    get:
+      tags: [settings]
+      summary: Effective guardrail settings
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+
+components:
+  securitySchemes:
+    cronSecret:
+      type: http
+      scheme: bearer
+
+  responses:
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or wrong cron secret
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [statusCode, message]
+      properties:
+        statusCode: { type: integer }
+        message: { type: string }
+        error: { type: string }
+
+    InventoryItem:
+      type: object
+      required: [sku, name, onHand, avgDailySales, leadTimeDays, daysOfCover, status]
+      properties:
+        sku: { type: string, example: SKU-1001 }
+        name: { type: string, example: Cooking Oil 5L }
+        category: { type: string }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        onHand: { type: integer }
+        avgDailySales: { type: number }
+        leadTimeDays: { type: integer }
+        daysOfCover:
+          type: number
+          description: onHand / avgDailySales, rounded to 1 dp
+        reorderPoint: { type: integer }
+        packSize: { type: integer }
+        moq: { type: integer }
+        unitCostEtb: { type: number }
+        status:
+          type: string
+          enum: [critical, at_risk, healthy]
+        projectedStockout: { type: string, format: date }
+
+    InventorySummary:
+      type: object
+      required: [total, critical, atRisk, healthy, stockValueEtb]
+      properties:
+        total: { type: integer }
+        critical: { type: integer }
+        atRisk: { type: integer }
+        healthy: { type: integer }
+        stockValueEtb: { type: number }
+
+    PurchaseOrder:
+      type: object
+      required: [poId, runId, sku, skuName, supplierId, quantity, status, priority]
+      properties:
+        poId: { type: string, example: PO-20261203-0001 }
+        runId: { type: string }
+        sku: { type: string }
+        skuName: { type: string }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        quantity: { type: integer }
+        unitCostEtb: { type: number }
+        totalEtb: { type: number }
+        status:
+          type: string
+          enum: [pending_approval, approved, rejected, sent, delivered, failed]
+        priority:
+          type: string
+          enum: [urgent, high, normal]
+        rationale: { type: string }
+        createdAt: { type: string, format: date-time }
+        approvedAt: { type: [string, 'null'], format: date-time }
+        sentAt: { type: [string, 'null'], format: date-time }
+        expectedDelivery: { type: [string, 'null'], format: date }
+        idempotencyKey: { type: string }
+
+    Run:
+      type: object
+      required: [runId, startedAt, trigger, status]
+      properties:
+        runId: { type: string }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        trigger: { type: string, enum: [manual, cron] }
+        skusScanned: { type: integer }
+        skusAtRisk: { type: integer }
+        posDrafted: { type: integer }
+        model: { type: string }
+        inputTokens: { type: integer }
+        outputTokens: { type: integer }
+        status: { type: string, enum: [running, completed, failed] }
+        error: { type: [string, 'null'] }
+
+    RunResult:
+      type: object
+      required: [run, drafts]
+      properties:
+        run: { $ref: '#/components/schemas/Run' }
+        drafts:
+          type: array
+          items: { $ref: '#/components/schemas/PurchaseOrder' }
+        skipped:
+          type: array
+          items:
+            type: object
+            properties:
+              sku: { type: string }
+              reason: { type: string }
+
+    Settings:
+      type: object
+      properties:
+        poCeilingEtb: { type: number }
+        maxCoverDays: { type: integer }
+        safetyStockDays: { type: integer }
+        model: { type: string }
+        fallbackModel: { type: string }
+        emailProvider: { type: string }
+        mailToOverride:
+          type: [string, 'null']
+          description: When set, all supplier mail is redirected here

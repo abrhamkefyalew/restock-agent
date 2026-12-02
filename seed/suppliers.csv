@@ -1,0 +1,7 @@
+supplier_id,name,category,contact_email,lead_time_days,moq,payment_terms,rating
+SUP-01,Biftu Trading,Pantry,biftu.orders@example.com,7,24,Net 30,4.6
+SUP-02,Abay Wholesale,Pantry,abay.orders@example.com,10,24,Net 45,4.2
+SUP-03,Nifas Silk Distribution,Home care,nifas.orders@example.com,5,60,Net 30,4.8
+SUP-04,Addis Beverage Partners,Beverage,abp.orders@example.com,3,48,Prepaid,4.1
+SUP-05,Merkato Dairy Supply,Dairy,merkato.dairy@example.com,4,60,Net 15,3.9
+SUP-06,Selam Home Care,Home care,selam.orders@example.com,6,48,Net 30,4.4

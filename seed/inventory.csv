@@ -1,0 +1,19 @@
+sku,name,category,supplier_id,on_hand,avg_daily_sales_7d,lead_time_days,pack_size,moq,unit_cost_etb,reorder_point,status
+SKU-1001,Cooking Oil 5L,Pantry,SUP-01,120,28,7,6,24,620,280,active
+SKU-1002,Sugar 1kg,Pantry,SUP-01,640,55,7,12,60,95,550,active
+SKU-1003,Wheat Flour 5kg,Pantry,SUP-02,210,34,10,6,24,410,442,active
+SKU-1004,Rice 5kg,Pantry,SUP-02,480,22,10,6,24,780,286,active
+SKU-1005,Pasta 500g,Pantry,SUP-02,90,19,10,12,48,68,247,active
+SKU-1006,Laundry Soap 500g,Home care,SUP-03,300,41,5,24,120,42,328,active
+SKU-1007,Dish Soap 750ml,Home care,SUP-03,45,17,5,12,60,155,136,active
+SKU-1008,Bleach 1L,Home care,SUP-03,180,12,5,12,48,88,96,active
+SKU-1009,Bottled Water 1.5L,Beverage,SUP-04,1200,160,3,6,60,35,960,active
+SKU-1010,Soft Drink 2L,Beverage,SUP-04,60,45,3,6,48,95,270,active
+SKU-1011,Milk 1L UHT,Dairy,SUP-05,75,26,4,12,60,78,182,active
+SKU-1012,Butter 250g,Dairy,SUP-05,140,9,4,12,48,210,63,active
+SKU-1013,Tissue 10-pack,Home care,SUP-06,220,31,6,6,60,240,279,active
+SKU-1014,Toilet Paper 12-pack,Home care,SUP-06,55,14,6,6,48,190,126,active
+SKU-1015,Tomato Paste 400g,Pantry,SUP-02,330,24,10,24,48,120,312,active
+SKU-1016,Tea 500g,Pantry,SUP-01,160,18,7,12,60,180,180,active
+SKU-1017,Coffee 500g,Pantry,SUP-01,88,21,7,12,48,340,210,active
+SKU-1018,Hand Sanitiser 500ml,Home care,SUP-03,260,8,5,12,60,130,64,active
