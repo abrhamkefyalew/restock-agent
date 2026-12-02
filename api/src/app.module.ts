@@ -1,6 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ActivityModule } from './activity/activity.module';
+import { AgentModule } from './agent/agent.module';
+import { CronModule } from './cron/cron.module';
 import { HealthController } from './health.controller';
+import { InventoryModule } from './inventory/inventory.module';
+import { PurchaseOrdersModule } from './purchase-orders/purchase-orders.module';
+import { SettingsModule } from './settings/settings.module';
+import { SheetsModule } from './sheets/sheets.module';
 
 @Module({
   imports: [
@@ -8,6 +15,13 @@ import { HealthController } from './health.controller';
       isGlobal: true,
       envFilePath: ['../.env', '.env'],
     }),
+    SettingsModule,
+    SheetsModule,
+    ActivityModule,
+    InventoryModule,
+    PurchaseOrdersModule,
+    AgentModule,
+    CronModule,
   ],
   controllers: [HealthController],
 })

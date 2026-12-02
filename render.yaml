@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: restock-agent-api
+    runtime: node
+    rootDir: api
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node dist/main.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: NODE_ENV
+        value: production
+      - key: GOOGLE_SERVICE_ACCOUNT_FILE
+        value: /etc/secrets/service-account.json
+      - key: GOOGLE_SHEET_ID
+        sync: false
+      - key: GOOGLE_CALENDAR_ID
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: Restock Agent <onboarding@resend.dev>
+      - key: MAIL_TO_OVERRIDE
+        sync: false
+      - key: CRON_SECRET
+        generateValue: true
+      - key: PO_CEILING_ETB
+        value: 50000
+      - key: MAX_COVER_DAYS
+        value: 90
+      - key: SAFETY_STOCK_DAYS
+        value: 3
+      - key: REVIEW_WINDOW_DAYS
+        value: 14
+      - key: WEB_ORIGIN
+        sync: false

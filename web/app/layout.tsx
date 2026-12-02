@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { Shell } from '@/components/Shell';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Restock Agent',
-  description: 'Inventory and supplier restock agent',
+  title: 'Restock Agent - Inventory operations',
+  description:
+    'AI restock agent for e-commerce inventory: risk scan, purchase order drafts, human approval, supplier email.',
 };
 
 export default function RootLayout({
@@ -13,7 +15,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <Shell>{children}</Shell>
+      </body>
     </html>
   );
 }

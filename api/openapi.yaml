@@ -195,6 +195,36 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/purchase-orders/{poId}/email:
+    get:
+      tags: [purchase-orders]
+      summary: The exact supplier email that approval will send
+      description: |
+        Renders the stored email copy and shows the real recipient after the
+        MAIL_TO_OVERRIDE redirect. Used by the approval dialog.
+      parameters:
+        - name: poId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [poId, subject, body, intendedTo, deliveredTo, redirected]
+                properties:
+                  poId: { type: string }
+                  subject: { type: string }
+                  body: { type: string }
+                  intendedTo: { type: string }
+                  deliveredTo: { type: string }
+                  redirected: { type: boolean }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/purchase-orders/{poId}/approve:
     post:
       tags: [purchase-orders]
@@ -315,7 +345,7 @@ components:
 
     InventoryItem:
       type: object
-      required: [sku, name, onHand, avgDailySales, leadTimeDays, daysOfCover, status]
+      required: [sku, name, category, supplierId, supplierName, onHand, avgDailySales, leadTimeDays, daysOfCover, reorderPoint, packSize, moq, unitCostEtb, status, projectedStockout, baselineQuantity]
       properties:
         sku: { type: string, example: SKU-1001 }
         name: { type: string, example: Cooking Oil 5L }
@@ -335,7 +365,10 @@ components:
         status:
           type: string
           enum: [critical, at_risk, healthy]
-        projectedStockout: { type: string, format: date }
+        projectedStockout: { type: [string, 'null'], format: date }
+        baselineQuantity:
+          type: integer
+          description: Deterministic pre-model suggestion
 
     InventorySummary:
       type: object
@@ -349,7 +382,7 @@ components:
 
     PurchaseOrder:
       type: object
-      required: [poId, runId, sku, skuName, supplierId, quantity, status, priority]
+      required: [poId, runId, sku, skuName, supplierId, supplierName, quantity, unitCostEtb, totalEtb, status, priority, rationale, createdAt, approvedAt, sentAt, expectedDelivery, idempotencyKey, emailSubject, emailBody]
       properties:
         poId: { type: string, example: PO-20261203-0001 }
         runId: { type: string }
@@ -372,10 +405,12 @@ components:
         sentAt: { type: [string, 'null'], format: date-time }
         expectedDelivery: { type: [string, 'null'], format: date }
         idempotencyKey: { type: string }
+        emailSubject: { type: string }
+        emailBody: { type: string }
 
     Run:
       type: object
-      required: [runId, startedAt, trigger, status]
+      required: [runId, startedAt, finishedAt, trigger, skusScanned, skusAtRisk, posDrafted, model, inputTokens, outputTokens, status, error]
       properties:
         runId: { type: string }
         startedAt: { type: string, format: date-time }
@@ -408,10 +443,12 @@ components:
 
     Settings:
       type: object
+      required: [poCeilingEtb, maxCoverDays, safetyStockDays, reviewWindowDays, model, fallbackModel, emailProvider, mailToOverride]
       properties:
         poCeilingEtb: { type: number }
         maxCoverDays: { type: integer }
         safetyStockDays: { type: integer }
+        reviewWindowDays: { type: integer }
         model: { type: string }
         fallbackModel: { type: string }
         emailProvider: { type: string }
