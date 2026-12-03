@@ -37,6 +37,9 @@ credentials.json
 # generated PDFs (regenerated manually, never committed)
 docs/*.pdf
 
+# personal demo guide, kept outside the repo and never committed
+DEMO-WALKTHROUGH.md
+
 # Python
 __pycache__/
 *.py[cod]
