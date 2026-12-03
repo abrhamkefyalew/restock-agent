@@ -2,8 +2,16 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
+import { execFile } from 'child_process';
 import { signPayload } from '../domain/webhook';
 import { DemoService } from './demo.service';
+
+jest.mock('child_process', () => ({ execFile: jest.fn() }));
+
+jest.mock('fs', () => ({
+  ...jest.requireActual('fs'),
+  existsSync: jest.fn(() => true),
+}));
 
 function makeService(options: {
   status?: string;
@@ -24,9 +32,11 @@ function makeService(options: {
   };
   const config = { get: (key: string) => values[key] };
   const orders = { find: jest.fn().mockResolvedValue(order) };
+  const sheets = { clearCache: jest.fn() };
   return {
-    service: new DemoService(config as never, orders as never),
+    service: new DemoService(config as never, orders as never, sheets as never),
     orders,
+    sheets,
   };
 }
 
@@ -106,5 +116,20 @@ describe('DemoService', () => {
     expect(headers['X-Supplier-Signature']).toBe(
       signPayload('test-secret', headers['X-Supplier-Timestamp'], body),
     );
+  });
+
+  it('clears the read cache after the reset script writes from a child process', async () => {
+    (execFile as unknown as jest.Mock).mockImplementation(
+      (
+        _file: string,
+        _args: string[],
+        _options: unknown,
+        callback: (error: Error | null, result: { stdout: string }) => void,
+      ) => callback(null, { stdout: 'wrote runs: 1 rows\nDone.' }),
+    );
+    const { service, sheets } = makeService({});
+
+    await expect(service.resetData()).resolves.toMatchObject({ ok: true });
+    expect(sheets.clearCache).toHaveBeenCalledTimes(1);
   });
 });

@@ -322,11 +322,12 @@ cd api
 npm test
 ```
 
-116 unit tests cover the forecast engine, supplier hard filters and scoring,
+118 unit tests cover the forecast engine, supplier hard filters and scoring,
 bounded splits, the budget allocator, guardrail order, the full decision
 pipeline, the scenario simulator, HMAC verification and the webhook state
 machine, the learning loop, analytics (including forecast backtesting),
-manager digests, risk classification and the Sheets read retry.
+manager digests, risk classification, the Sheets read retry, and cache
+invalidation after a demo reset.
 
 A read-only pre-flight check for a running local stack. It never approves,
 rejects or sends anything, so it is safe to run between takes:

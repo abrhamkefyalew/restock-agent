@@ -12,6 +12,7 @@ import { resolve } from 'path';
 import { promisify } from 'util';
 import { signPayload } from '../domain/webhook';
 import { PurchaseOrdersRepository } from '../purchase-orders/purchase-orders.repository';
+import { SheetsService } from '../sheets/sheets.service';
 import { DemoConfirmationDto } from './demo.dto';
 
 const execFileAsync = promisify(execFile);
@@ -27,6 +28,7 @@ export class DemoService {
   constructor(
     private readonly config: ConfigService,
     private readonly orders: PurchaseOrdersRepository,
+    private readonly sheets: SheetsService,
   ) {}
 
   enabled(): boolean {
@@ -146,6 +148,9 @@ export class DemoService {
         .map((line) => line.trim())
         .filter(Boolean)
         .slice(-12);
+      // The script wrote from a child process, so drop the read cache here or
+      // the next page load can serve pre-reset rows.
+      this.sheets.clearCache();
       return { ok: true, summary };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

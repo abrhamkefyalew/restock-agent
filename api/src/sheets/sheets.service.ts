@@ -198,6 +198,22 @@ export class SheetsService implements OnModuleInit {
     this.generation.set(tab, (this.generation.get(tab) ?? 0) + 1);
   }
 
+  /**
+   * Drop every cached read. The demo reset script writes to the Sheet from a
+   * child process, so it cannot invalidate a tab itself; without this the
+   * dashboard and the scan could read pre-reset rows for up to the cache
+   * window. Bumping every generation also stops an in-flight read from
+   * repopulating the cache with the old rows.
+   */
+  clearCache(): void {
+    const tabs = new Set([
+      ...this.tableCache.keys(),
+      ...this.inFlight.keys(),
+      ...this.generation.keys(),
+    ]);
+    for (const tab of tabs) this.invalidate(tab);
+  }
+
   async appendRow(tab: string, values: string[]): Promise<number> {
     this.invalidate(tab);
     const res = await this.client.spreadsheets.values.append({

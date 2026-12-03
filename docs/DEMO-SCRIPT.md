@@ -228,10 +228,10 @@ node scripts/send-confirmation.cjs <poId> <supplierId> <confirmedQty> "only <con
 
 Run `cd api && npm test` and show the summary.
 
-> "The domain layer has 116 tests: forecast, sourcing, budget, guardrails, the
+> "The domain layer has 118 tests: forecast, sourcing, budget, guardrails, the
 > decision pipeline, the scenario simulator, HMAC verification, the transition
-> map, analytics backtesting, manager digests, the learning loop and the Sheets
-> read retry."
+> map, analytics backtesting, manager digests, the learning loop, the Sheets
+> read retry and cache invalidation after a reset."
 
 Open `api/openapi.yaml`.
 

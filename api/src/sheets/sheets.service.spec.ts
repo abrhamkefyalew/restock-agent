@@ -78,4 +78,19 @@ describe('SheetsService transient read retry', () => {
     await assertion;
     expect(get).toHaveBeenCalledTimes(2);
   });
+
+  it('clearCache forces the next read to hit Sheets again', async () => {
+    const get = jest.fn().mockResolvedValue({
+      data: { values: [['sku'], ['SKU-1010']] },
+    });
+    const service = makeService(get);
+
+    await service.readTable('inventory');
+    await service.readTable('inventory');
+    expect(get).toHaveBeenCalledTimes(1);
+
+    service.clearCache();
+    await service.readTable('inventory');
+    expect(get).toHaveBeenCalledTimes(2);
+  });
 });
