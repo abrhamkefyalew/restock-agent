@@ -352,7 +352,28 @@ web/
   lib/               API client, generated schema, formatters, hooks
 seed/                source-of-truth CSV headers and demo rows
 scripts/             sheet seeder and signed webhook sender
+forecast-service/    optional read-only Python forecast sidecar
 ```
+
+## Optional Python forecast sidecar
+
+The forecast that drives plans lives in TypeScript and stays the source of
+truth. An optional, read-only Python service computes the same shape for
+comparison, and the API silently falls back to TypeScript on any error.
+
+- `forecast-service/` - FastAPI with pure-stdlib math, no Sheets, mail or
+  calendar access.
+- `POST /api/forecast` - additive endpoint that returns
+  `source: "python" | "typescript"` plus a `fallbackReason` when a configured
+  sidecar failed.
+- Disabled by default. Enable it with `FORECAST_SIDECAR_URL`:
+
+```powershell
+$env:FORECAST_SIDECAR_URL="http://forecast:8001"
+docker compose --profile forecast up -d --build
+```
+
+Tests: `cd forecast-service; python -m unittest discover -s tests`.
 
 ## Known limitations
 

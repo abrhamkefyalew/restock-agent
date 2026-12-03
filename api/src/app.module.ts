@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { ActivityModule } from './activity/activity.module';
 import { AgentModule } from './agent/agent.module';
 import { CronModule } from './cron/cron.module';
+import { ForecastModule } from './forecast/forecast.module';
 import { HealthController } from './health.controller';
 import { InventoryModule } from './inventory/inventory.module';
 import { ProcurementModule } from './procurement/procurement.module';
@@ -22,6 +23,7 @@ import { SheetsModule } from './sheets/sheets.module';
     InventoryModule,
     PurchaseOrdersModule,
     ProcurementModule,
+    ForecastModule,
     AgentModule,
     CronModule,
   ],

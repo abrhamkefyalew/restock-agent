@@ -6,6 +6,8 @@ services:
       - .env
     environment:
       PORT: 4000
+      # Optional Python forecast sidecar. Empty means use the TypeScript engine.
+      FORECAST_SIDECAR_URL: ${FORECAST_SIDECAR_URL:-}
     ports:
       - "4000:4000"
     volumes:
@@ -24,4 +26,17 @@ services:
       - "3000:3000"
     depends_on:
       - api
+    restart: unless-stopped
+
+  # Optional, read-only forecast service. Start it with:
+  #   docker compose --profile forecast up -d
+  # and set FORECAST_SIDECAR_URL=http://forecast:8001.
+  forecast:
+    build:
+      context: ./forecast-service
+    environment:
+      PORT: 8001
+    ports:
+      - "8001:8001"
+    profiles: ["forecast"]
     restart: unless-stopped
