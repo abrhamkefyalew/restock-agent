@@ -21,6 +21,9 @@ const FILTERS = [
   'all',
   'pending_approval',
   'sent',
+  'confirmed',
+  'partially_confirmed',
+  'delivered',
   'rejected',
   'failed',
 ] as const;
@@ -54,7 +57,7 @@ export default function OrdersPage() {
   }, [all]);
 
   const sentValue = all
-    .filter((po) => po.status === 'sent' || po.status === 'delivered')
+    .filter((po) => Boolean(po.sentAt))
     .reduce((sum, po) => sum + po.totalEtb, 0);
 
   return (
@@ -159,13 +162,14 @@ export default function OrdersPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left">
+            <table className="w-full min-w-[900px] text-left">
               <thead>
                 <tr className="border-b border-line text-[10px] uppercase tracking-wider text-slate-400">
                   <th className="px-5 py-2.5 font-semibold">Order</th>
                   <th className="px-3 py-2.5 font-semibold">SKU</th>
                   <th className="px-3 py-2.5 font-semibold">Supplier</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Qty</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Ordered</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Confirmed</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Value</th>
                   <th className="px-3 py-2.5 font-semibold">Status</th>
                   <th className="px-5 py-2.5 text-right font-semibold">Created</th>
@@ -192,6 +196,18 @@ export default function OrdersPage() {
                     </td>
                     <td className="px-3 py-3 text-[11px] text-slate-600">{po.supplierName}</td>
                     <td className="num px-3 py-3 text-right text-[12px]">{number(po.quantity)}</td>
+                    <td className="num px-3 py-3 text-right text-[12px]">
+                      {po.confirmedQty === null || po.confirmedQty === undefined
+                        ? '-'
+                        : number(po.confirmedQty)}
+                      {po.confirmedQty !== null &&
+                        po.confirmedQty !== undefined &&
+                        po.confirmedQty < po.quantity && (
+                          <span className="ml-1 text-[10px] text-rose-500">
+                            -{number(po.quantity - po.confirmedQty)}
+                          </span>
+                        )}
+                    </td>
                     <td className="num px-3 py-3 text-right text-[12px] font-medium">
                       {etb(po.totalEtb)}
                     </td>
@@ -259,6 +275,31 @@ export default function OrdersPage() {
                 </div>
               ))}
             </div>
+
+            {selected.confirmedQty !== null && selected.confirmedQty !== undefined && (
+              <div
+                className={`rounded-xl border px-4 py-3 text-[11px] ${
+                  selected.confirmedQty < selected.quantity
+                    ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                }`}
+              >
+                <span className="font-semibold">
+                  Supplier confirmed {number(selected.confirmedQty)} of{' '}
+                  {number(selected.quantity)} units.
+                </span>{' '}
+                {selected.confirmedQty < selected.quantity
+                  ? `Short by ${number(
+                      selected.quantity - selected.confirmedQty,
+                    )}; the balance needs a re-plan.`
+                  : 'Full quantity confirmed.'}
+                {selected.providerMessageId && (
+                  <span className="mt-1 block font-mono text-[10px] opacity-70">
+                    supplier email {selected.providerMessageId}
+                  </span>
+                )}
+              </div>
+            )}
 
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">

@@ -14,6 +14,33 @@ export type RunDetail = {
   purchaseOrders: PurchaseOrder[];
 };
 export type Settings = components['schemas']['Settings'];
+export type SkuPlan = components['schemas']['SkuPlan'];
+export type DecisionTrace = components['schemas']['DecisionTrace'];
+export type ScenarioResult = components['schemas']['ScenarioResult'];
+export type AnalyticsSummary = components['schemas']['AnalyticsSummary'];
+export type Budget = components['schemas']['Budget'];
+export type BudgetAllocation = components['schemas']['BudgetAllocation'];
+export type TraceResponse = {
+  poId: string;
+  rebuilt: boolean;
+  trace: DecisionTrace;
+};
+export type SupplierBasket = {
+  supplierId: string;
+  supplierName: string;
+  totalEtb: number;
+  orders: PurchaseOrder[];
+};
+export type MemoryRow = {
+  memoryId: string;
+  scope: string;
+  key: string;
+  value: number;
+  confidence: number;
+  source: string;
+  updatedAt: string;
+};
+export type SourcingException = components['schemas']['SourcingException'];
 export type Health = {
   status: 'ok';
   service: string;

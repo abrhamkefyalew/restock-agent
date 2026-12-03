@@ -577,6 +577,515 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/procurement/skus/{sku}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deterministic plan for one SKU
+         * @description Forecast, supplier candidates, bounded split, guardrails, category
+         *     budget and the full decision trace. Read-only; no email is sent.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sku: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Plan */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkuPlan"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What-if scenario simulator
+         * @description Re-runs the forecast engine with a demand multiplier, a supplier delay
+         *     and an optional budget cap. Never writes and never sends.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @example 1.4 */
+                        demandMultiplier?: number;
+                        leadTimeDelayDays?: number;
+                        delayedSupplierId?: string;
+                        budgetEtb?: number;
+                        category?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Scenario result */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScenarioResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Spend, savings, supplier scorecards and budget utilisation */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Analytics */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AnalyticsSummary"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** At-risk lines no supplier can deliver before the projected stockout */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Escalations */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourcingException"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Category budgets */
+        get: {
+            parameters: {
+                query?: {
+                    period?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Budgets */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Budget"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active learning-loop memory */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Memory rows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: unknown;
+                        }[];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/budget-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allocate a set of lines against a category budget */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        category: string;
+                        lines: {
+                            sku: string;
+                            unitCostEtb: number;
+                            unitPriceEtb?: number;
+                            requestedQty: number;
+                            minSafeQty: number;
+                            marginAtRiskEtb: number;
+                            critical: boolean;
+                            /** @enum {string} */
+                            tier?: "critical" | "standard" | "slow";
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Allocation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            budget?: components["schemas"]["Budget"] | null;
+                            allocation?: components["schemas"]["BudgetAllocation"];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/supplier-baskets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending drafts grouped by supplier */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Baskets */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            supplierId?: string;
+                            supplierName?: string;
+                            totalEtb?: number;
+                            orders?: components["schemas"]["PurchaseOrder"][];
+                        }[];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/supplier-baskets/{supplierId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve every pending draft for one supplier */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    supplierId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        note?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Basket approval report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            supplierId?: string;
+                            approved?: number;
+                            failed?: {
+                                poId?: string;
+                                reason?: string;
+                            }[];
+                            orders?: components["schemas"]["PurchaseOrder"][];
+                        };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/traces/{poId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Decision trace stored with a purchase order */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    poId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Trace */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            poId?: string;
+                            /** @description True when the stored trace was missing and had to be recomputed */
+                            rebuilt?: boolean;
+                            trace?: components["schemas"]["DecisionTrace"];
+                        };
+                    };
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/supplier-confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signed supplier confirmation callback
+         * @description HMAC-SHA256 over `<timestamp>.<raw body>`, hex encoded, sent as
+         *     `X-Supplier-Signature` with `X-Supplier-Timestamp` in Unix seconds. A
+         *     timestamp outside five minutes is rejected. Duplicate callbacks are a
+         *     no-op. A short fill moves the order to partially_confirmed and re-enters
+         *     the plan.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Supplier-Signature": string;
+                    "X-Supplier-Timestamp": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        poId: string;
+                        supplierId: string;
+                        confirmedQty: number;
+                        /** Format: date */
+                        expectedDelivery?: string;
+                        shortfallReason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Applied or duplicate */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            po?: components["schemas"]["PurchaseOrder"];
+                            duplicate?: boolean;
+                            outcome?: {
+                                targetStatus?: string;
+                                shortfallQty?: number;
+                                note?: string;
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description Illegal state transition */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -629,7 +1138,7 @@ export interface components {
             unitCostEtb: number;
             totalEtb: number;
             /** @enum {string} */
-            status: "pending_approval" | "approved" | "rejected" | "sent" | "delivered" | "failed";
+            status: "pending_approval" | "approved" | "rejected" | "sent" | "confirmed" | "partially_confirmed" | "delivered" | "failed";
             /** @enum {string} */
             priority: "urgent" | "high" | "normal";
             rationale: string;
@@ -644,6 +1153,13 @@ export interface components {
             idempotencyKey: string;
             emailSubject: string;
             emailBody: string;
+            approvedBy?: string | null;
+            calendarEventId?: string | null;
+            providerMessageId?: string | null;
+            /** @description Quantity the supplier confirmed through the signed webhook */
+            confirmedQty?: number | null;
+            /** @description Serialised decision trace as stored in the sheet */
+            decisionTrace?: string;
         };
         Run: {
             runId: string;
@@ -662,6 +1178,10 @@ export interface components {
             /** @enum {string} */
             status: "running" | "completed" | "failed";
             error: string | null;
+            savingsEtb?: number;
+            budgetUsedEtb?: number;
+            skusFlagged?: number;
+            durationMs?: number;
         };
         RunResult: {
             run: components["schemas"]["Run"];
@@ -681,6 +1201,230 @@ export interface components {
             emailProvider: string;
             /** @description When set, all supplier mail is redirected here */
             mailToOverride: string | null;
+        };
+        Forecast: {
+            sku: string;
+            baseDailyDemand: number;
+            trendPerDay?: number;
+            weekdayFactor?: number;
+            dailyDemand: number;
+            sigma: number;
+            leadTimeDays: number;
+            leadTimeDemand: number;
+            safetyStock: number;
+            reorderPoint: number;
+            daysOfCover: number;
+            /** Format: date */
+            projectedStockout?: string | null;
+            stockoutRisk: number;
+            serviceLevelZ?: number;
+            confidenceBand?: {
+                low?: number;
+                high?: number;
+            };
+            inputs?: {
+                [key: string]: unknown;
+            };
+        };
+        SupplierQuote: {
+            quoteId: string;
+            supplierId: string;
+            sku: string;
+            unitCostEtb: number;
+            /** @description Null means unknown, and the quote is rejected rather than treated as free freight */
+            freightPerUnitEtb?: number | null;
+            landedCostEtb?: number;
+            leadTimeDays: number;
+            moq: number;
+            packSize: number;
+            availableQty: number;
+            reliabilityScore: number;
+            /** Format: date */
+            validUntil: string;
+        };
+        SupplierCandidate: {
+            quote?: components["schemas"]["SupplierQuote"];
+            supplierId: string;
+            supplierName: string;
+            landedCostEtb: number;
+            leadTimeDays: number;
+            reliability: number;
+            moqPenalty?: number;
+            score: number;
+            eligible: boolean;
+            exclusionReason?: string | null;
+            capacityInsufficient?: boolean;
+            reasons?: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        SourcingAllocation: {
+            supplierId: string;
+            supplierName: string;
+            quoteId: string;
+            quantity: number;
+            landedCostEtb: number;
+            lineTotalEtb: number;
+            score: number;
+            leadTimeDays: number;
+            isSplit: boolean;
+        };
+        SourcingResult: {
+            sku: string;
+            requiredQty: number;
+            candidates: components["schemas"]["SupplierCandidate"][];
+            allocations: components["schemas"]["SourcingAllocation"][];
+            split: boolean;
+            totalLandedCostEtb: number;
+            singleSupplierCostEtb?: number | null;
+            savingVsSingleEtb: number;
+            savingPct: number;
+            notes: string[];
+        };
+        Budget: {
+            category: string;
+            /** @example 2026-12 */
+            period: string;
+            budgetEtb: number;
+            alertThresholdPct: number;
+            owner: string;
+        };
+        BudgetAllocationLine: {
+            sku: string;
+            category: string;
+            requestedQty: number;
+            allocatedQty: number;
+            requestedEtb: number;
+            allocatedEtb: number;
+            /** @enum {string} */
+            status: "full" | "reduced" | "deferred" | "blocked";
+            reason: string;
+            priority: number;
+        };
+        BudgetAllocation: {
+            category: string;
+            budgetEtb: number;
+            requestedEtb: number;
+            allocatedEtb: number;
+            remainingEtb: number;
+            utilisationPct: number;
+            withinBudget: boolean;
+            requiresOverride: boolean;
+            lines: components["schemas"]["BudgetAllocationLine"][];
+            notes: string[];
+        };
+        DecisionTrace: {
+            traceId: string;
+            sku: string;
+            /** Format: date-time */
+            createdAt: string;
+            forecast?: components["schemas"]["Forecast"] | null;
+            candidates: components["schemas"]["SupplierCandidate"][];
+            allocations: components["schemas"]["SourcingAllocation"][];
+            guardrails?: {
+                [key: string]: unknown;
+            } | null;
+            budget?: components["schemas"]["BudgetAllocationLine"] | null;
+            memory: {
+                applied?: boolean;
+                detail?: string | null;
+            };
+            steps: {
+                id: string;
+                title: string;
+                detail: string;
+                metrics?: {
+                    [key: string]: unknown;
+                };
+            }[];
+        };
+        SkuPlan: {
+            sku: string;
+            name: string;
+            category: string;
+            forecast: components["schemas"]["Forecast"];
+            /** @enum {string} */
+            risk: "critical" | "at_risk" | "healthy";
+            /** @enum {string} */
+            action: "order" | "none" | "blocked";
+            sourcing?: components["schemas"]["SourcingResult"] | null;
+            allocations: components["schemas"]["SourcingAllocation"][];
+            quantity: number;
+            totalEtb: number;
+            guardrailNotes: string[];
+            memoryApplied: boolean;
+            trace: components["schemas"]["DecisionTrace"];
+        };
+        ScenarioResult: {
+            demandMultiplier: number;
+            leadTimeDelayDays: number;
+            totals: {
+                baselineMarginAtRiskEtb: number;
+                scenarioMarginAtRiskEtb: number;
+                recommendedSpendEtb: number;
+                marginProtectedEtb: number;
+                budgetEtb?: number | null;
+                withinBudget: boolean;
+            };
+            lines: {
+                [key: string]: unknown;
+            }[];
+            notes: string[];
+        };
+        SourcingException: {
+            sku: string;
+            name: string;
+            category: string;
+            /** @enum {string} */
+            risk: "critical" | "at_risk";
+            daysOfCover: number;
+            /** @description ISO date the stock is projected to run out, when measurable */
+            projectedStockout: string | null;
+            reason: string;
+            fastestSupplierId?: string | null;
+            fastestSupplierName?: string | null;
+            fastestLeadTimeDays?: number | null;
+            /** @description How many days after the stockout the fastest quote would arrive */
+            daysLate?: number | null;
+        };
+        AnalyticsSummary: {
+            spendEtb: number;
+            savingsEtb: number;
+            pendingApprovals: number;
+            posSent: number;
+            posConfirmed: number;
+            posShortFilled: number;
+            posDelivered: number;
+            posFailed: number;
+            bySupplier: {
+                supplierId: string;
+                supplierName: string;
+                orders: number;
+                onTimeDeliveries?: number;
+                shortFills?: number;
+                onTimeRate: number;
+                fillRate: number;
+                spendEtb: number;
+            }[];
+            byCategory: {
+                category?: string;
+                spendEtb?: number;
+            }[];
+            budgets: {
+                category?: string;
+                budgetEtb?: number;
+                committedEtb?: number;
+                pendingEtb?: number;
+                utilisationPct?: number;
+                /** @enum {string} */
+                status?: "ok" | "alert" | "over";
+            }[];
+            runs: {
+                total?: number;
+                completed?: number;
+                failed?: number;
+                fallbackRuns?: number;
+            };
         };
     };
     responses: {

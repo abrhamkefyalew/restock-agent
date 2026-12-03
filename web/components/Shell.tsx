@@ -8,8 +8,10 @@ import type { Health } from '@/lib/types';
 
 const nav = [
   { href: '/', label: 'Dashboard', icon: 'dashboard' as const },
+  { href: '/procurement', label: 'Control tower', icon: 'shield' as const },
   { href: '/review', label: 'Review queue', icon: 'review' as const },
   { href: '/orders', label: 'Purchase orders', icon: 'orders' as const },
+  { href: '/simulator', label: 'Scenario simulator', icon: 'spark' as const },
   { href: '/runs', label: 'Agent runs', icon: 'runs' as const },
   { href: '/settings', label: 'Settings', icon: 'settings' as const },
 ];

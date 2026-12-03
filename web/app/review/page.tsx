@@ -4,14 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { cover, date, etb, number } from '@/lib/format';
-import type {
+import {
   EmailPreview,
   InventoryItem,
   PurchaseOrder,
+  TraceResponse,
 } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import { Icon } from '@/components/Icon';
 import { OrderStatusBadge, PriorityBadge } from '@/components/Badges';
+import { DecisionTracePanel } from '@/components/DecisionTracePanel';
 import { Modal } from '@/components/Modal';
 import { RunAgentButton } from '@/components/RunAgentButton';
 import { Toast } from '@/components/Toast';
@@ -55,6 +57,11 @@ export default function ReviewPage() {
   const inventory = useApi<InventoryItem>(
     selected
       ? `/api/inventory/${encodeURIComponent(selected.sku)}`
+      : null,
+  );
+  const trace = useApi<TraceResponse>(
+    selected
+      ? `/api/procurement/traces/${encodeURIComponent(selected.poId)}`
       : null,
   );
 
@@ -326,6 +333,12 @@ export default function ReviewPage() {
                   </div>
                 ) : null}
               </Card>
+
+              {trace.data ? (
+                <DecisionTracePanel trace={trace.data.trace} />
+              ) : trace.loading ? (
+                <Skeleton className="h-64" />
+              ) : null}
             </div>
           )}
         </div>

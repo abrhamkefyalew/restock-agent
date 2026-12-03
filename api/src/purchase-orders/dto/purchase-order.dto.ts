@@ -16,6 +16,8 @@ const STATUSES: PurchaseOrderStatus[] = [
   'approved',
   'rejected',
   'sent',
+  'confirmed',
+  'partially_confirmed',
   'delivered',
   'failed',
 ];

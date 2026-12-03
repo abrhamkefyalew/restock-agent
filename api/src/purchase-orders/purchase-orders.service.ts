@@ -80,6 +80,7 @@ export class PurchaseOrdersService {
     );
 
     let deliveredTo = supplier.contactEmail;
+    let providerMessageId: string | null = null;
     try {
       const result = await this.mailer.send({
         to: supplier.contactEmail,
@@ -87,6 +88,7 @@ export class PurchaseOrdersService {
         body: po.emailBody,
       });
       deliveredTo = result.deliveredTo;
+      providerMessageId = result.id || null;
 
       await this.activity.log(
         'agent',
@@ -121,6 +123,7 @@ export class PurchaseOrdersService {
       status: 'sent',
       sentAt,
       expectedDelivery,
+      providerMessageId,
     });
 
     // The calendar reminder is useful but secondary. A calendar outage must not
@@ -133,6 +136,8 @@ export class PurchaseOrdersService {
         supplierName: po.supplierName,
         expectedDelivery,
       });
+      await this.repo.update(poId, { calendarEventId: event.eventId });
+      updated.calendarEventId = event.eventId;
       await this.activity.log(
         'agent',
         'calendar.booked',

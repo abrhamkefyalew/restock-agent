@@ -5,6 +5,7 @@ import { AgentModule } from './agent/agent.module';
 import { CronModule } from './cron/cron.module';
 import { HealthController } from './health.controller';
 import { InventoryModule } from './inventory/inventory.module';
+import { ProcurementModule } from './procurement/procurement.module';
 import { PurchaseOrdersModule } from './purchase-orders/purchase-orders.module';
 import { SettingsModule } from './settings/settings.module';
 import { SheetsModule } from './sheets/sheets.module';
@@ -20,6 +21,7 @@ import { SheetsModule } from './sheets/sheets.module';
     ActivityModule,
     InventoryModule,
     PurchaseOrdersModule,
+    ProcurementModule,
     AgentModule,
     CronModule,
   ],

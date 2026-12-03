@@ -1,17 +1,27 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { ActivityService } from '../activity/activity.service';
-import { applyGuardrails, priorityFor } from '../domain/guardrails';
+import { allocateBudget } from '../domain/budget.engine';
+import { planSku, PlanSettings, SkuPlan } from '../domain/decision.engine';
+import { expectedShortfall } from '../domain/forecast.engine';
+import { priorityFor } from '../domain/guardrails';
 import { addDays, dateOnly, newRunId } from '../domain/ids';
 import { fallbackEmail } from '../domain/mail.template';
 import {
   AgentDecision,
+  BudgetAllocationLine,
+  BudgetLineInput,
   InventoryItemView,
+  InventoryRow,
   PurchaseOrder,
   Run,
   RunResult,
+  SourcingAllocation,
+  SupplierQuote,
 } from '../domain/types';
 import { GeminiService, GeminiUnavailableError } from '../gemini/gemini.service';
+import { InventoryRepository } from '../inventory/inventory.repository';
 import { InventoryService } from '../inventory/inventory.service';
+import { ProcurementRepository } from '../procurement/procurement.repository';
 import { PurchaseOrdersRepository } from '../purchase-orders/purchase-orders.repository';
 import { PurchaseOrdersService } from '../purchase-orders/purchase-orders.service';
 import { SettingsService } from '../settings/settings.service';
@@ -24,6 +34,8 @@ export class AgentService {
 
   constructor(
     private readonly inventory: InventoryService,
+    private readonly inventoryRepo: InventoryRepository,
+    private readonly procurement: ProcurementRepository,
     private readonly gemini: GeminiService,
     private readonly runs: RunsRepository,
     private readonly orders: PurchaseOrdersRepository,
@@ -118,77 +130,268 @@ export class AgentService {
         ? `Gemini unavailable, deterministic fallback used: ${fallbackReason}`.slice(0, 900)
         : null;
 
-      const drafts: Array<Omit<PurchaseOrder, 'poId'>> = [];
       const skipped: Array<{ sku: string; reason: string }> = [];
       const guardrailNotes = new Map<string, string[]>();
       const seen = new Set<string>();
       const g = this.settings.guardrails;
+      const planSettings: PlanSettings = {
+        safetyStockDays: g.safetyStockDays,
+        reviewWindowDays: g.reviewWindowDays,
+        maxCoverDays: g.maxCoverDays,
+        poCeilingEtb: g.poCeilingEtb,
+        serviceLevelZ: 1.65,
+        splitSavingThresholdPct: 4,
+        maxSuppliersPerSku: 2,
+      };
+
+      // One read per tab for the whole run, not per SKU.
+      const [allQuotes, allDemand, suppliers, budgets] = await Promise.all([
+        this.procurement.listQuotes(),
+        this.procurement.listDemand(),
+        this.inventoryRepo.listSuppliers(),
+        this.procurement.listBudgets(),
+      ]);
+
+      const quotesBySku = new Map<string, SupplierQuote[]>();
+      for (const quote of allQuotes) {
+        const key = quote.sku.toUpperCase();
+        const bucket = quotesBySku.get(key);
+        if (bucket) bucket.push(quote);
+        else quotesBySku.set(key, [quote]);
+      }
+
+      const historyBySku = new Map<string, typeof allDemand>();
+      for (const point of allDemand) {
+        const key = point.sku.toUpperCase();
+        const bucket = historyBySku.get(key);
+        if (bucket) bucket.push(point);
+        else historyBySku.set(key, [point]);
+      }
+
+      const biasByCategory = new Map<string, Record<string, number>>();
+      for (const category of new Set(atRisk.map((item) => item.category))) {
+        biasByCategory.set(category, await this.procurement.costBiasFor(category));
+      }
+
+      const prepared: Array<{
+        item: InventoryItemView;
+        raw: InventoryRow;
+        plan: SkuPlan;
+      }> = [];
+
+      // One read of the inventory tab for the whole plan loop. Reading per SKU
+      // would spend the Sheets read quota for no benefit.
+      const rawRows = await this.inventory.rawAll();
+      const rawBySku = new Map(
+        rawRows.map((row) => [row.sku.toUpperCase(), row]),
+      );
 
       for (const item of atRisk) {
         if (seen.has(item.sku)) continue;
         seen.add(item.sku);
 
-        const decision = decisions.get(item.sku) ?? this.deterministicDecision(item, startedAt);
-        const guard = applyGuardrails({
-          proposedQuantity: decision.quantity,
-          avgDailySales: item.avgDailySales,
-          leadTimeDays: item.leadTimeDays,
-          packSize: item.packSize,
-          moq: item.moq,
-          unitCostEtb: item.unitCostEtb,
-          onHand: item.onHand,
-          maxCoverDays: g.maxCoverDays,
-          safetyStockDays: g.safetyStockDays,
-          poCeilingEtb: g.poCeilingEtb,
+        const raw = rawBySku.get(item.sku.toUpperCase());
+        if (!raw) {
+          skipped.push({ sku: item.sku, reason: 'inventory row disappeared' });
+          continue;
+        }
+        const plan = planSku({
+          item: raw,
+          quotes: quotesBySku.get(item.sku.toUpperCase()) ?? [],
+          suppliers,
+          history: historyBySku.get(item.sku.toUpperCase()) ?? [],
+          memoryBias: biasByCategory.get(item.category) ?? {},
+          settings: planSettings,
+          now: startedAt,
+          traceId: `${runId}:${item.sku}`,
         });
 
-        if (guard.blocked || guard.quantity <= 0) {
+        if (plan.action !== 'order') {
           skipped.push({
             sku: item.sku,
-            reason: guard.notes.join('; ') || 'guardrails reduced the order to zero',
+            reason:
+              plan.guardrailNotes.join('; ') ||
+              (plan.action === 'none'
+                ? 'no order required'
+                : 'no eligible supplier quote passed the hard filters'),
+          });
+          continue;
+        }
+        prepared.push({ item, raw, plan });
+      }
+
+      // Budget pressure is applied once per category, across the whole basket,
+      // so a category can never be silently overspent.
+      const budgetByCategory = new Map(budgets.map((budget) => [budget.category, budget]));
+      const budgetLineBySku = new Map<string, BudgetAllocationLine>();
+      const byCategory = new Map<string, typeof prepared>();
+      for (const entry of prepared) {
+        const bucket = byCategory.get(entry.plan.category);
+        if (bucket) bucket.push(entry);
+        else byCategory.set(entry.plan.category, [entry]);
+      }
+
+      for (const [category, entries] of byCategory) {
+        const budget = budgetByCategory.get(category);
+        if (!budget) continue;
+
+        const lines: BudgetLineInput[] = entries.map(({ item, raw, plan }) => {
+          const sigmaLead = plan.forecast.sigma * Math.sqrt(plan.forecast.leadTimeDays);
+          const available = Math.max(0, raw.onHand) + Math.max(0, raw.onOrder ?? 0);
+          const lostUnits = expectedShortfall(
+            plan.forecast.leadTimeDemand,
+            sigmaLead,
+            available,
+          );
+          const marginPerUnit =
+            raw.unitPriceEtb && raw.unitPriceEtb > raw.unitCostEtb
+              ? raw.unitPriceEtb - raw.unitCostEtb
+              : (plan.quantity > 0 ? plan.totalEtb / plan.quantity : raw.unitCostEtb) *
+                ((raw.grossMarginPct ?? 35) / 100);
+
+          return {
+            sku: item.sku,
+            category,
+            unitCostEtb:
+              plan.quantity > 0 ? round2(plan.totalEtb / plan.quantity) : raw.unitCostEtb,
+            unitPriceEtb: raw.unitPriceEtb,
+            requestedQty: plan.quantity,
+            minSafeQty: Math.min(
+              plan.quantity,
+              Math.max(
+                0,
+                Math.ceil(
+                  plan.forecast.leadTimeDemand - raw.onHand - (raw.onOrder ?? 0),
+                ),
+              ),
+            ),
+            marginAtRiskEtb: round2(lostUnits * marginPerUnit),
+            critical: item.status === 'critical',
+            tier:
+              item.status === 'critical'
+                ? 'critical'
+                : raw.avgDailySales <= 0
+                  ? 'slow'
+                  : 'standard',
+          };
+        });
+
+        const allocation = allocateBudget(lines, budget.budgetEtb);
+        for (const line of allocation.lines) budgetLineBySku.set(line.sku, line);
+      }
+
+      const drafts: Array<Omit<PurchaseOrder, 'poId'>> = [];
+      let savingsEtb = 0;
+      let budgetUsedEtb = 0;
+
+      for (const { item, plan } of prepared) {
+        const allocationLine = budgetLineBySku.get(item.sku) ?? null;
+        if (
+          allocationLine &&
+          (allocationLine.status === 'deferred' || allocationLine.allocatedQty <= 0)
+        ) {
+          skipped.push({ sku: item.sku, reason: allocationLine.reason });
+          continue;
+        }
+
+        let allocations = plan.allocations;
+        if (allocationLine && allocationLine.status === 'reduced') {
+          allocations = scaleAllocations(
+            allocations,
+            allocationLine.allocatedQty,
+            quotesBySku.get(item.sku.toUpperCase()) ?? [],
+          );
+        }
+        if (allocations.length === 0) {
+          skipped.push({
+            sku: item.sku,
+            reason: 'the budget left no safe quantity for this line',
           });
           continue;
         }
 
-        if (guard.notes.length) {
-          guardrailNotes.set(item.sku, guard.notes);
+        const decision =
+          decisions.get(item.sku) ??
+          this.deterministicDecision(item, startedAt);
+        const priority = priorityFor(plan.forecast.daysOfCover, item.leadTimeDays);
+        const trace = {
+          ...plan.trace,
+          allocations,
+          budget: allocationLine,
+        };
+        const traceJson = JSON.stringify(trace).slice(0, 45_000);
+
+        for (const allocation of allocations) {
+          const expectedDelivery = dateOnly(
+            addDays(startedAt, allocation.leadTimeDays),
+          );
+          const supplierItem: InventoryItemView = {
+            ...item,
+            supplierName: allocation.supplierName,
+            unitCostEtb: allocation.landedCostEtb,
+          };
+          const template = fallbackEmail(
+            supplierItem,
+            allocation.quantity,
+            expectedDelivery,
+          );
+          const modelBodyIsSafe =
+            !/\d/.test(decision.emailBody) && allocations.length === 1;
+          const emailBody = modelBodyIsSafe
+            ? `${decision.emailBody}\n\nOrder details: ${allocation.quantity} x ${item.name} (${item.sku}) from ${allocation.supplierName}. Unit landed cost ${allocation.landedCostEtb} ETB. Requested delivery: ${expectedDelivery}.`
+            : template.body;
+          const emailSubject = /\d/.test(decision.emailSubject)
+            ? template.subject
+            : decision.emailSubject;
+
+          const rationaleParts = [
+            plan.sourcing?.notes.join(' ') ?? '',
+            `Forecast demand is ${plan.forecast.dailyDemand}/day with ${Math.round(
+              plan.forecast.stockoutRisk * 100,
+            )}% stockout risk over ${plan.forecast.leadTimeDays} days.`,
+            allocation.isSplit
+              ? `Split line: ${allocation.quantity} units from ${allocation.supplierName}, scored on landed cost, lead time, reliability and MOQ.`
+              : `Selected ${allocation.supplierName} on landed cost, lead time, reliability and MOQ.`,
+            plan.guardrailNotes.length
+              ? `Guardrails: ${plan.guardrailNotes.join('; ')}.`
+              : '',
+            allocationLine
+              ? `Category budget: ${allocationLine.status} at ${allocationLine.allocatedEtb} ETB.`
+              : '',
+          ].filter(Boolean);
+
+          drafts.push({
+            runId,
+            sku: item.sku,
+            skuName: item.name,
+            supplierId: allocation.supplierId,
+            supplierName: allocation.supplierName,
+            quantity: allocation.quantity,
+            unitCostEtb: allocation.landedCostEtb,
+            totalEtb: allocation.lineTotalEtb,
+            status: 'pending_approval',
+            priority,
+            rationale: rationaleParts.join(' '),
+            createdAt: startedAt.toISOString(),
+            approvedAt: null,
+            sentAt: null,
+            expectedDelivery,
+            idempotencyKey: `${item.sku}:${runId}:${allocation.supplierId}`,
+            emailSubject,
+            emailBody,
+            approvedBy: null,
+            calendarEventId: null,
+            providerMessageId: null,
+            decisionTrace: traceJson,
+          });
+
+          budgetUsedEtb += allocation.lineTotalEtb;
         }
 
-        const expectedDelivery = dateOnly(
-          addDays(startedAt, item.leadTimeDays),
-        );
-
-        const template = fallbackEmail(item, guard.quantity, expectedDelivery);
-        const modelBodyIsSafe = !/\d/.test(decision.emailBody);
-        const emailBody = modelBodyIsSafe
-          ? `${decision.emailBody}\n\nOrder details: ${guard.quantity} x ${item.name} (${item.sku}). Requested delivery: ${expectedDelivery}.`
-          : template.body;
-        const emailSubject = /\d/.test(decision.emailSubject)
-          ? template.subject
-          : decision.emailSubject;
-
-        drafts.push({
-          runId,
-          sku: item.sku,
-          skuName: item.name,
-          supplierId: item.supplierId,
-          supplierName: item.supplierName,
-          quantity: guard.quantity,
-          unitCostEtb: item.unitCostEtb,
-          totalEtb: guard.totalEtb,
-          status: 'pending_approval',
-          priority: decision.priority,
-          rationale: guard.notes.length
-            ? `${decision.rationale} Final order quantity ${guard.quantity} after guardrail: ${guard.notes.join('; ')}.`
-            : decision.rationale,
-          createdAt: startedAt.toISOString(),
-          approvedAt: null,
-          sentAt: null,
-          expectedDelivery,
-          idempotencyKey: `${item.sku}:${runId}`,
-          emailSubject,
-          emailBody,
-        });
+        if (plan.guardrailNotes.length) {
+          guardrailNotes.set(item.sku, plan.guardrailNotes);
+        }
+        savingsEtb += plan.sourcing?.savingVsSingleEtb ?? 0;
       }
 
       let created: PurchaseOrder[] = [];
@@ -200,6 +403,27 @@ export class AgentService {
             guardrailNotes.get(created[i].sku) ?? [],
           );
         }
+
+        // Basket lines are an audit copy, not the source of truth. A missing
+        // tab must not turn a successful run into a failure.
+        try {
+          await this.orders.insertItems(
+            created.map((po) => ({
+              itemId: `${po.poId}-1`,
+              poId: po.poId,
+              sku: po.sku,
+              skuName: po.skuName,
+              quantity: po.quantity,
+              unitCostEtb: po.unitCostEtb,
+              lineTotalEtb: po.totalEtb,
+              rationale: po.rationale,
+              riskIfDelayed: 'Stockout risk if this line arrives late.',
+            })),
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.warn(`purchase order items not stored: ${message}`);
+        }
       } else {
         created = drafts.map((draft, index) => ({
           ...draft,
@@ -208,6 +432,10 @@ export class AgentService {
       }
 
       run.posDrafted = created.length;
+      run.skusFlagged = atRisk.length;
+      run.savingsEtb = round2(savingsEtb);
+      run.budgetUsedEtb = round2(budgetUsedEtb);
+      run.durationMs = Date.now() - startedAt.getTime();
       run.status = 'completed';
       run.finishedAt = new Date().toISOString();
       if (runRow && !dryRun) await this.runs.finish(runRow, run);
@@ -218,7 +446,7 @@ export class AgentService {
           'run.completed',
           'run',
           runId,
-          `${run.skusScanned} SKUs scanned, ${run.skusAtRisk} at risk, ${run.posDrafted} drafts via ${run.model}`,
+          `${run.skusScanned} SKUs scanned, ${run.skusAtRisk} at risk, ${run.posDrafted} drafts via ${run.model}; ${run.savingsEtb} ETB saved versus the single-supplier plan.`,
         );
       }
 
@@ -318,4 +546,48 @@ export class AgentService {
       emailBody: copy.body,
     };
   }
+}
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * Shrinks a sourcing plan to the quantity a category budget allows, keeping
+ * whole packs and the supplier MOQ. It never scales a line above its original
+ * quantity.
+ */
+function scaleAllocations(
+  allocations: SourcingAllocation[],
+  targetQty: number,
+  quotes: SupplierQuote[],
+): SourcingAllocation[] {
+  const total = allocations.reduce((sum, line) => sum + line.quantity, 0);
+  if (targetQty >= total) return allocations;
+
+  const quoteById = new Map(quotes.map((quote) => [quote.quoteId, quote]));
+  const out: SourcingAllocation[] = [];
+  let remaining = Math.max(0, targetQty);
+
+  for (const line of allocations) {
+    if (remaining <= 0) break;
+    const quote = quoteById.get(line.quoteId);
+    const pack = quote && quote.packSize > 0 ? quote.packSize : 1;
+    const moq = Math.max(0, quote?.moq ?? 0);
+    let qty = Math.min(line.quantity, remaining);
+    qty = Math.floor(qty / pack) * pack;
+
+    if (qty < moq) {
+      const affordableMoq = Math.floor(remaining / pack) * pack;
+      qty = affordableMoq >= moq ? affordableMoq : 0;
+    }
+    if (qty <= 0) continue;
+
+    out.push({
+      ...line,
+      quantity: qty,
+      lineTotalEtb: round2(qty * line.landedCostEtb),
+    });
+    remaining -= qty;
+  }
+
+  return out;
 }

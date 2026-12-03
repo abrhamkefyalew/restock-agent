@@ -1,0 +1,3 @@
+memory_id,scope,key,value,confidence,source,updated_at
+MEM-001,Pantry,cost_bias:SUP-02,0.08,0.7,rejection:price,2026-11-25T09:00:00Z
+MEM-002,Home care,cost_bias:SUP-06,0.05,0.6,rejection:price,2026-11-28T09:00:00Z

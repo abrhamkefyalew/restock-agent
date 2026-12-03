@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { num, str } from '../domain/parse';
+import { bool, num, optNum, str } from '../domain/parse';
 import { InventoryRow, SupplierRow } from '../domain/types';
 import { SheetsService } from '../sheets/sheets.service';
 import { toObjects } from '../sheets/table';
@@ -7,9 +7,14 @@ import { toObjects } from '../sheets/table';
 export const TAB = {
   inventory: 'inventory',
   suppliers: 'suppliers',
+  supplierQuotes: 'supplier_quotes',
+  budgets: 'budgets',
+  demandHistory: 'demand_history',
   purchaseOrders: 'purchase_orders',
+  purchaseOrderItems: 'purchase_order_items',
   activityLog: 'activity_log',
   runs: 'runs',
+  agentMemory: 'agent_memory',
 } as const;
 
 @Injectable()
@@ -33,6 +38,11 @@ export class InventoryRepository {
         unitCostEtb: num(row.unit_cost_etb),
         reorderPoint: num(row.reorder_point),
         status: str(row.status) || 'active',
+        avgDailySales30d: optNum(row.avg_daily_sales_30d),
+        unitPriceEtb: optNum(row.unit_price_etb),
+        grossMarginPct: optNum(row.gross_margin_pct),
+        safetyStock: optNum(row.safety_stock),
+        onOrder: optNum(row.on_order),
       }));
   }
 
@@ -49,6 +59,13 @@ export class InventoryRepository {
         moq: num(row.moq),
         paymentTerms: str(row.payment_terms),
         rating: num(row.rating),
+        onTimeRate: optNum(row.on_time_rate),
+        fillRate: optNum(row.fill_rate),
+        qualityScore: optNum(row.quality_score),
+        active:
+          row.active === undefined || str(row.active) === ''
+            ? true
+            : bool(row.active),
       }));
   }
 

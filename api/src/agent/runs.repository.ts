@@ -56,6 +56,10 @@ function mapRow(row: Record<string, string>): Run {
     outputTokens: num(row.output_tokens),
     status: (str(row.status) as Run['status']) || 'running',
     error: str(row.error) || null,
+    savingsEtb: num(row.savings_etb),
+    budgetUsedEtb: num(row.budget_used_etb),
+    skusFlagged: num(row.skus_flagged),
+    durationMs: num(row.duration_ms),
   };
 }
 
@@ -73,5 +77,9 @@ function runToRow(run: Run): Record<string, string> {
     output_tokens: String(run.outputTokens),
     status: run.status,
     error: run.error ?? '',
+    savings_etb: String(run.savingsEtb ?? 0),
+    budget_used_etb: String(run.budgetUsedEtb ?? 0),
+    skus_flagged: String(run.skusFlagged ?? 0),
+    duration_ms: String(run.durationMs ?? 0),
   };
 }

@@ -6,12 +6,23 @@ import { Table, padRow } from './table';
 
 const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 
+/**
+ * A short read cache. One dashboard page load can touch the same tab several
+ * times (inventory, quotes, demand), and the Sheets API allows only a few
+ * dozen reads per minute. Five seconds coalesces a burst without making a
+ * manual Sheet edit feel stale. Every write through this service invalidates
+ * the tab immediately, so the app never reads its own stale write.
+ */
+const TABLE_CACHE_MS = 5_000;
+
 @Injectable()
 export class SheetsService implements OnModuleInit {
   private readonly logger = new Logger(SheetsService.name);
   private readonly client: sheets_v4.Sheets;
   readonly spreadsheetId: string;
   private readonly serviceAccountEmail: string;
+  private readonly tableCache = new Map<string, { at: number; table: Table }>();
+  private readonly inFlight = new Map<string, Promise<Table>>();
 
   constructor(private readonly config: ConfigService) {
     const keyFile = resolveCredentialFile(
@@ -45,24 +56,52 @@ export class SheetsService implements OnModuleInit {
   }
 
   async readTable(tab: string): Promise<Table> {
-    const res = await this.client.spreadsheets.values.get({
-      spreadsheetId: this.spreadsheetId,
-      range: `${tab}!A1:ZZ`,
-    });
+    const cached = this.tableCache.get(tab);
+    if (cached && Date.now() - cached.at < TABLE_CACHE_MS) {
+      return cached.table;
+    }
+    const pending = this.inFlight.get(tab);
+    if (pending) return pending;
 
-    const all = (res.data.values ?? []) as string[][];
-    if (all.length === 0) return { header: [], rows: [] };
+    const request = this.client.spreadsheets.values
+      .get({
+        spreadsheetId: this.spreadsheetId,
+        range: `${tab}!A1:ZZ`,
+      })
+      .then((res) => {
+        const all = (res.data.values ?? []) as string[][];
+        const table =
+          all.length === 0
+            ? { header: [], rows: [] }
+            : {
+                header: all[0].map((h) => String(h).trim()),
+                rows: all.slice(1).map((values, i) => ({
+                  rowNumber: i + 2,
+                  values: padRow(
+                    values.map((v) =>
+                      v === null || v === undefined ? '' : String(v),
+                    ),
+                    all[0].length,
+                  ),
+                })),
+              };
+        this.tableCache.set(tab, { at: Date.now(), table });
+        return table;
+      })
+      .finally(() => {
+        this.inFlight.delete(tab);
+      });
 
-    const header = all[0].map((h) => String(h).trim());
-    const rows = all.slice(1).map((values, i) => ({
-      rowNumber: i + 2,
-      values: padRow(values.map((v) => (v === null || v === undefined ? '' : String(v))), header.length),
-    }));
+    this.inFlight.set(tab, request);
+    return request;
+  }
 
-    return { header, rows };
+  private invalidate(tab: string): void {
+    this.tableCache.delete(tab);
   }
 
   async appendRow(tab: string, values: string[]): Promise<number> {
+    this.invalidate(tab);
     const res = await this.client.spreadsheets.values.append({
       spreadsheetId: this.spreadsheetId,
       range: `${tab}!A1`,
@@ -79,6 +118,7 @@ export class SheetsService implements OnModuleInit {
 
   async appendRows(tab: string, rows: string[][]): Promise<void> {
     if (rows.length === 0) return;
+    this.invalidate(tab);
     await this.client.spreadsheets.values.append({
       spreadsheetId: this.spreadsheetId,
       range: `${tab}!A1`,
@@ -89,6 +129,7 @@ export class SheetsService implements OnModuleInit {
   }
 
   async updateRow(tab: string, rowNumber: number, values: string[]): Promise<void> {
+    this.invalidate(tab);
     await this.client.spreadsheets.values.update({
       spreadsheetId: this.spreadsheetId,
       range: `${tab}!A${rowNumber}`,
@@ -104,6 +145,7 @@ export class SheetsService implements OnModuleInit {
     value: string,
   ): Promise<void> {
     const column = columnLetter(columnIndex);
+    this.invalidate(tab);
     await this.client.spreadsheets.values.update({
       spreadsheetId: this.spreadsheetId,
       range: `${tab}!${column}${rowNumber}`,

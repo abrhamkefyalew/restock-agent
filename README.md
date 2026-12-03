@@ -1,11 +1,15 @@
-# Restock Agent
+# StockPilot
 
-An AI agent for the **E-Commerce Inventory & Supplier Restock Specialist** role.
+A procurement decision system for the **E-Commerce Inventory & Supplier Restock
+Specialist** role. It answers four questions in one place: how much to order,
+from whom, at what landed cost and risk, and when a human must escalate.
 
-It watches an inventory sheet, works out which SKUs will run out before their
-next delivery can arrive, drafts purchase orders, and sends the supplier email
-only after a human approves. Every scan, decision and dispatch is written back to
-Google Sheets.
+It watches an inventory sheet, forecasts demand with uncertainty, identifies the
+SKUs that will run out before their next delivery can arrive, compares supplier
+quotes, enforces category budgets, drafts purchase orders and sends supplier
+email only after a human approves. Every scan, forecast, supplier comparison,
+budget decision and dispatch is written back to Google Sheets with a decision
+trace.
 
 Two independent projects:
 
@@ -20,31 +24,35 @@ generates its types from that document with `openapi-typescript`.
 ## The loop
 
 ```
-GitHub Actions cron (03:00 UTC)          manual "Run agent" in the UI
+GitHub Actions cron (03:00 UTC)          manual "Run a scan" in the UI
             |                                        |
             +----------------+-----------------------+
                              v
               POST /api/agent/run  (or /api/cron/stock-check + bearer secret)
                              |
                              v
-              deterministic risk scan
-              days_of_cover = on_hand / avg_daily_sales_7d
-              at risk when cover < lead_time + safety_stock_days
+              forecast demand, safety stock and stockout risk
+              7-day and 30-day demand, weekday factors, damped trend
                              |
                              v
-              Gemini plans quantity, priority, rationale, email copy
-              primary model, retry, then fallback model
+              source suppliers
+              hard filters, landed cost, lead time, reliability, MOQ, capacity
+              bounded split only when it saves at least 4%
                              |
                              v
-              guardrails clamp the answer
-              MOQ, pack size, maximum cover, PO spend ceiling
+              allocate category budgets
+              protect critical lines, reduce, defer, or require an override
                              |
                              v
-              purchase_orders tab, status = pending_approval
-              idempotency key = (sku, run_id)
+              apply guardrails
+              integer, MOQ, pack size, maximum cover, per-PO ceiling
                              |
                              v
-              human approves in the UI
+              build a decision trace and draft purchase orders
+              purchase_orders + purchase_order_items, status = pending_approval
+                             |
+                             v
+              human approves a line or a supplier basket
                              |
               +--------------+--------------+
               v                             v
@@ -52,36 +60,77 @@ GitHub Actions cron (03:00 UTC)          manual "Run agent" in the UI
                              |
                              v
               status = sent, activity_log updated
+                             |
+                             v
+              signed supplier confirmation webhook
+              confirmed or partially_confirmed, confirmed quantity stored
+                             |
+                             v
+              analytics, supplier scorecards and a bounded learning loop
 ```
 
-Nothing is sent from the scan itself. A scan only creates drafts.
+Nothing is sent from the scan itself. A scan only creates drafts. The
+deterministic engines own the quantity, the supplier and the spend; Gemini adds
+narrative and email copy. That keeps the model out of the part where a
+hallucination would be expensive.
 
 ## What the UI shows
 
 - **Dashboard** - critical and at-risk counts, priority queue by days of cover,
   stock value, latest run, supplier exposure.
-- **Review queue** - one draft at a time, with the guardrailed quantity, the
-  agent's rationale and the exact supplier email that approval will send.
-- **Purchase orders** - every draft and its state, filterable, with audit fields.
-- **Agent runs** - scan history, model, token use, duration and the orders each
-  run produced.
+- **Control tower** - committed and pending spend, category budgets, escalations
+  for lines no supplier can deliver before stockout, supplier baskets, supplier
+  scorecards and the active learning loop.
+- **Review queue** - one draft at a time, with the forecast, supplier
+  comparison, guardrails, budget allocation, decision trace, rationale and the
+  exact supplier email that approval will send.
+- **Scenario simulator** - a read-only what-if for a demand multiplier, a
+  supplier delay and a budget cap. It never creates or sends a purchase order.
+- **Purchase orders** - every draft and its state, filterable, with audit fields
+  including the confirmed quantity from the supplier webhook.
+- **Agent runs** - scan history, model, token use, duration, savings, budget used
+  and the orders each run produced.
 - **Settings** - effective guardrails, model routing, integration health and the
   scheduled scan configuration.
 
-## The risk model
+## The decision pipeline
+
+Every SKU runs through the same deterministic pipeline. The same numbers feed the
+plan and the decision trace, so the explanation cannot drift from the decision.
+
+### 1. Forecast and stockout risk
 
 ```
-days_of_cover     = on_hand / avg_daily_sales_7d
-critical          = cover < lead_time_days
-at_risk           = cover < lead_time_days + safety_stock_days
-target_cover      = lead_time_days + safety_stock_days + review_window_days
-baseline_quantity = max(0, ceil(target_cover * avg_daily_sales_7d - on_hand))
+demand          = blend of 7-day and 30-day averages, weekday factor, damped trend
+safety_stock    = 1.65 x residual sigma x sqrt(lead_time)
+reorder_point   = forecast demand over lead time + safety_stock
+days_of_cover   = on_hand / forecast daily demand
+stockout_risk   = P(demand over lead time > on_hand + on_order)
+critical        = cover < lead_time_days
+at_risk         = cover < lead_time_days + safety_stock_days
 ```
 
-The deterministic engine decides **whether** a SKU needs attention. Gemini only
-decides **how much** and **why**, inside guardrails.
+### 2. Supplier sourcing
 
-### Guardrails applied after the model answers
+Hard filters run before scoring. A quote is excluded when freight is missing, the
+quote is expired, the supplier is inactive, capacity is zero, the MOQ exceeds
+capacity, or the lead time misses the stockout window plus a two-day buffer.
+
+Eligible quotes are scored on normalised landed cost (45%), lead time (25%),
+reliability (20%) and MOQ (10%). Lower is better. A split is used only when it
+saves at least 4% of line value, each line still meets MOQ and pack size, and no
+SKU uses more than two suppliers. A bounded learning bias adjusts landed cost,
+never the hard filters.
+
+### 3. Category budget
+
+Critical lines are protected first. The rest are ranked by margin protected per
+ETB, then reduced before being deferred. If the protected plan still exceeds the
+cap, the allocation returns `requires_override` with a written reason. Critical
+lines that cannot arrive before stockout are escalated with the fastest quote and
+its lateness instead of being silently dropped.
+
+### 4. Guardrails
 
 1. Quantity is a positive whole number.
 2. Raised to the supplier MOQ.
@@ -91,8 +140,9 @@ decides **how much** and **why**, inside guardrails.
 6. If even the MOQ breaks the ceiling, the draft is blocked and reported under
    `skipped` instead of being written.
 
-Every adjustment is written into the order rationale, so the reviewer sees why
-the number differs from the model's first answer.
+Gemini writes the rationale and email copy only. It never sets the quantity, the
+supplier or the spend. Every adjustment is stored in the order rationale and the
+decision trace.
 
 ## Reliability
 
@@ -121,24 +171,28 @@ the number differs from the model's first answer.
 - Node 22
 - A Google Cloud project with Sheets and Calendar APIs enabled
 - A service account JSON key
-- A Google Sheet with the five tabs below, shared with the service account as
-  Editor
+- A Google Sheet shared with the service account as Editor. The seeder creates
+  every tab it needs:
+  `inventory`, `suppliers`, `supplier_quotes`, `budgets`, `demand_history`,
+  `purchase_orders`, `purchase_order_items`, `activity_log`, `runs`,
+  `agent_memory`
 - A Google Calendar shared with the service account with "Make changes and see
   all event details"
 - A Gemini API key (free tier)
 - A Resend API key (free tier)
 
-### Sheet tabs
+### Seed the Sheet
 
-| Tab | Columns |
-|---|---|
-| `inventory` | `sku, name, category, supplier_id, on_hand, avg_daily_sales_7d, lead_time_days, pack_size, moq, unit_cost_etb, reorder_point, status` |
-| `suppliers` | `supplier_id, name, category, contact_email, lead_time_days, moq, payment_terms, rating` |
-| `purchase_orders` | `po_id, run_id, sku, sku_name, supplier_id, supplier_name, quantity, unit_cost_etb, total_etb, status, priority, rationale, created_at, approved_at, sent_at, expected_delivery, idempotency_key, email_subject, email_body` |
-| `runs` | `run_id, started_at, finished_at, trigger, skus_scanned, skus_at_risk, pos_drafted, model, input_tokens, output_tokens, status, error` |
-| `activity_log` | `timestamp, actor, action, entity, entity_id, detail` |
+The authoritative headers and demo rows live in [`seed/`](seed/). One command
+creates missing tabs, clears the existing ones and writes every row:
 
-Seed data is in [`seed/`](seed/). The inventory seed has 18 SKUs and 6 suppliers.
+```bash
+node scripts/seed-sheet.cjs
+node scripts/seed-sheet.cjs --dry-run   # parse and report only
+```
+
+The seed has 18 SKUs, 10 suppliers, 44 quotes, 4 category budgets and 1,620
+demand rows. It is safe to re-run: the Sheet always ends up matching the CSVs.
 
 ### Run it
 
@@ -175,6 +229,7 @@ docker compose up --build
 | `MAIL_FROM` | Sender. With the shared test sender this must be `onboarding@resend.dev` |
 | `MAIL_TO_OVERRIDE` | Redirects all supplier mail to one inbox during testing |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | SMTP fallback |
+| `SUPPLIER_WEBHOOK_SECRET` | Shared HMAC secret for supplier confirmation callbacks |
 | `CRON_SECRET` | Bearer token for `/api/cron/stock-check` |
 | `PO_CEILING_ETB` | Spend ceiling per order |
 | `MAX_COVER_DAYS` | Maximum days of cover the agent may order |
@@ -204,9 +259,31 @@ the real delivery address.
 | `POST` | `/api/purchase-orders/:poId/reject` | Reject with a reason |
 | `POST` | `/api/cron/stock-check` | Scheduled scan, bearer secret |
 | `GET` | `/api/settings` | Effective guardrails and routing |
+| `GET` | `/api/procurement/skus/:sku/plan` | Full forecast, sourcing, budget and trace for one SKU |
+| `POST` | `/api/procurement/simulate` | Read-only demand, delay and budget what-if |
+| `GET` | `/api/procurement/analytics` | Spend, budgets, supplier scorecards and run health |
+| `GET` | `/api/procurement/exceptions` | At-risk lines no quote can deliver before stockout |
+| `GET` | `/api/procurement/budgets` | Category budgets |
+| `POST` | `/api/procurement/budget-check` | Allocate proposed lines against a category cap |
+| `GET` | `/api/procurement/memory` | Active learning-loop adjustments |
+| `GET` | `/api/procurement/supplier-baskets` | Pending drafts grouped by supplier |
+| `POST` | `/api/procurement/supplier-baskets/:supplierId/approve` | Approve a supplier basket |
+| `GET` | `/api/procurement/traces/:poId` | Decision trace stored with an order |
+| `POST` | `/api/procurement/supplier-confirmation` | Signed supplier callback |
 
 `POST /api/agent/run` accepts `{ "dryRun": true }` to compute drafts without
 writing to the sheet.
+
+Send a signed supplier callback for a demo or a manual test:
+
+```bash
+node scripts/send-confirmation.cjs <poId> <supplierId> <confirmedQty> "reason"
+```
+
+The script reads `SUPPLIER_WEBHOOK_SECRET` and posts HMAC-SHA256 over the
+timestamp and raw body. A full quantity moves the order to `confirmed`; a short
+fill moves it to `partially_confirmed`, stores the confirmed quantity and flags
+the balance for a re-plan. A duplicate callback is a no-op.
 
 ## Deploy
 
@@ -245,31 +322,36 @@ cd api
 npm test
 ```
 
-21 unit tests cover the risk engine and the guardrails, including MOQ, pack
-rounding, cover caps, spend ceilings and blocked orders.
+96 unit tests cover the forecast engine, supplier hard filters and scoring,
+bounded splits, the budget allocator, guardrail order, the full decision
+pipeline, the scenario simulator, HMAC verification and the webhook state
+machine, the learning loop and risk classification.
 
 ## Project structure
 
 ```
 api/
   src/
-    domain/          risk engine, guardrails, types, ids, email template
-    sheets/          Google Sheets client
+    domain/          forecast, sourcing, budget, decision, trace, webhook,
+                     learning, scenario, analytics, guardrails and types
+    sheets/          Google Sheets client with a short read cache
     inventory/       inventory and supplier repository, risk views
     gemini/          REST client, prompt, JSON parsing, retry and fallback
-    agent/           orchestrator, run records, dual-model planning
-    purchase-orders/ drafts, approval, rejection, email preview
+    agent/           orchestrator, run records, dual-model narrative
+    procurement/     control tower, plans, simulator, analytics, webhook
+    purchase-orders/ drafts, items, approval, rejection, email preview
     mailer/          Resend and SMTP adapters
     calendar/        delivery follow-up events
     activity/        append-only audit log
     cron/            bearer-guarded scheduled entry point
   openapi.yaml       contract used to generate web types
 web/
-  app/               dashboard, review, orders, runs, settings
-  components/        shell, badges, modals, run button, UI primitives
+  app/               dashboard, control tower, review, orders, simulator,
+                     runs, settings
+  components/        shell, badges, modals, trace panel, run button, UI primitives
   lib/               API client, generated schema, formatters, hooks
 seed/                source-of-truth CSV headers and demo rows
-scripts/             one-off connectivity checks
+scripts/             sheet seeder and signed webhook sender
 ```
 
 ## Known limitations
@@ -278,8 +360,16 @@ scripts/             one-off connectivity checks
   has no row limit; the smaller set keeps the walkthrough readable.
 - Google Sheets is the database. This is deliberate for the assignment, but a
   production build would move to Postgres or Firestore with the sheet as an
-  import/export surface.
+  import/export surface. A five-second read cache keeps the app inside the
+  per-minute Sheets quota during a burst.
+- When no supplier can arrive before the projected stockout, the line is
+  escalated rather than ordered. The control tower shows the fastest quote and
+  its lateness; the manager decides whether to expedite or accept a short
+  stockout.
 - Supplier emails go to `MAIL_TO_OVERRIDE` because Resend's shared sender cannot
   deliver to arbitrary addresses. A verified domain removes the redirect.
 - The cron endpoint runs on a single API instance. Idempotency is per run id, not
   a distributed lock.
+- The learning loop is intentionally bounded: two matching rejection reasons,
+  a capped adjustment and a 30-day expiry. It can reorder candidates, not bypass
+  a hard filter.
