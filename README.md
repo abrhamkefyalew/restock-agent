@@ -373,15 +373,18 @@ $env:FORECAST_SIDECAR_URL="http://forecast:8001"
 docker compose --profile forecast up -d --build
 ```
 
-- One command to prove it works and return to the safe default:
+- One command to prove it works and return to the safe default. It runs the same
+  in PowerShell, cmd, Git Bash and the VS Code terminal:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\test-forecast.ps1
+node scripts/forecast-check.cjs
 ```
 
-  The script starts the sidecar, waits for both services, sends one forecast
-  request, prints which engine answered, then stops the sidecar again. Add
-  `-KeepOn` to leave it running, or `-RestoreOnly` to turn it off.
+  The script checks Docker, starts the sidecar, waits for both services, sends
+  one forecast request, prints which engine answered, then stops the sidecar
+  again. Add `--keep-on` to leave it running, or `--restore` to turn it off.
+- The same check is clickable: **Settings > Forecast engine > Run check**. It
+  reports whether the answer came from TypeScript or Python. It writes nothing.
 
 Tests: `cd forecast-service; python -m unittest discover -s tests`.
 

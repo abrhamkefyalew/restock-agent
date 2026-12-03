@@ -1,6 +1,7 @@
 'use client';
 
 import { Icon } from '@/components/Icon';
+import { ForecastCheck } from '@/components/ForecastCheck';
 import {
   Card,
   ErrorState,
@@ -129,6 +130,10 @@ export default function SettingsPage() {
             )}
           </div>
         </Card>
+      </div>
+
+      <div className="mt-3">
+        <ForecastCheck configured={Boolean(health.data?.config.forecast)} />
       </div>
 
       <div className="mt-3 grid gap-3 lg:grid-cols-3">
