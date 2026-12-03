@@ -21,7 +21,7 @@ export function fallbackEmail(
     'Please confirm availability and the delivery date by reply.',
     '',
     'Thank you,',
-    'Restock Agent',
+    'StockPilot',
     'on behalf of the inventory team',
   ].join('\n');
 

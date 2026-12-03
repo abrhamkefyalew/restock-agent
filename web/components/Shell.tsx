@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Icon } from './Icon';
@@ -18,8 +19,28 @@ const nav = [
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { data: health } = useApi<Health>('/api/health');
+  const {
+    data: health,
+    error: healthError,
+    loading: healthLoading,
+    reload: reloadHealth,
+  } = useApi<Health>('/api/health');
+
+  // Re-check the API so a transient restart cannot leave a stale "offline" badge.
+  useEffect(() => {
+    const timer = setInterval(reloadHealth, 20000);
+    return () => clearInterval(timer);
+  }, [reloadHealth]);
+
   const online = health?.status === 'ok';
+  const checking = healthLoading && !health && !healthError;
+  const dot = online ? 'bg-emerald-400' : checking ? 'bg-amber-400' : 'bg-rose-400';
+  const ping = online
+    ? 'animate-ping bg-emerald-400 opacity-60'
+    : checking
+      ? 'bg-amber-400'
+      : 'bg-rose-400';
+  const statusLabel = online ? 'Agent online' : checking ? 'Checking API...' : 'API unreachable';
 
   return (
     <div className="min-h-screen bg-[#f4f5f2]">
@@ -30,7 +51,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </span>
           <span>
             <span className="block text-sm font-semibold tracking-tight text-white">
-              Restock Agent
+              StockPilot
             </span>
             <span className="block text-[11px] text-slate-400">
               Inventory operations
@@ -76,21 +97,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-300">
             <span
               className={`relative flex h-2 w-2 ${
-                online ? '' : 'opacity-60'
+                online || checking ? '' : 'opacity-60'
               }`}
             >
               <span
-                className={`absolute inline-flex h-full w-full rounded-full ${
-                  online ? 'animate-ping bg-emerald-400 opacity-60' : 'bg-rose-400'
-                }`}
+                className={`absolute inline-flex h-full w-full rounded-full ${ping}`}
               />
-              <span
-                className={`relative inline-flex h-2 w-2 rounded-full ${
-                  online ? 'bg-emerald-400' : 'bg-rose-400'
-                }`}
-              />
+              <span className={`relative inline-flex h-2 w-2 rounded-full ${dot}`} />
             </span>
-            {online ? 'Agent online' : 'API unreachable'}
+            {statusLabel}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
             Google Sheets is the database. Nothing is sent without approval.
@@ -107,10 +122,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#0b1220] text-emerald-300">
             <Icon name="box" className="h-4 w-4" />
           </span>
-          <span className="text-sm font-semibold">Restock Agent</span>
+          <span className="text-sm font-semibold">StockPilot</span>
           <span
             className={`ml-auto h-2 w-2 rounded-full ${
-              online ? 'bg-emerald-500' : 'bg-rose-500'
+              online ? 'bg-emerald-500' : checking ? 'bg-amber-500' : 'bg-rose-500'
             }`}
           />
         </div>

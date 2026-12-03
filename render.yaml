@@ -30,7 +30,7 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: MAIL_FROM
-        value: Restock Agent <onboarding@resend.dev>
+        value: StockPilot <onboarding@resend.dev>
       - key: MAIL_TO_OVERRIDE
         sync: false
       - key: CRON_SECRET

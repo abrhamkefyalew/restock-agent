@@ -150,7 +150,7 @@ export default function OrdersPage() {
               <Skeleton key={i} className="h-10" />
             ))}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : orders.error && all.length === 0 ? null : filtered.length === 0 ? (
           <EmptyState
             icon="orders"
             title={all.length === 0 ? 'No purchase orders yet' : 'No matches'}

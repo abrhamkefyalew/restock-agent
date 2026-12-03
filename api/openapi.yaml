@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Restock Agent API
+  title: StockPilot API
   version: 1.0.0
   description: |
     Inventory and supplier restock agent. The API owns all logic, validation,

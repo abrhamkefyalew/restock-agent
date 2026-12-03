@@ -132,7 +132,7 @@ export default function ReviewPage() {
           <Skeleton className="h-[520px]" />
           <Skeleton className="h-[520px]" />
         </div>
-      ) : orders.length === 0 ? (
+      ) : pending.error && orders.length === 0 ? null : orders.length === 0 ? (
         <Card>
           <EmptyState
             icon="check"

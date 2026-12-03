@@ -25,7 +25,7 @@ export class MailerService {
     const override = this.settings.mailToOverride;
     const to = override ?? message.to;
     const redirected = Boolean(override && override !== message.to);
-    const from = process.env.MAIL_FROM ?? 'Restock Agent <onboarding@resend.dev>';
+    const from = process.env.MAIL_FROM ?? 'StockPilot <onboarding@resend.dev>';
 
     const provider = this.settings.emailProvider;
     if (provider === 'smtp') {

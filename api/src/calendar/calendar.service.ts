@@ -39,7 +39,7 @@ export class CalendarService {
         `Supplier: ${args.supplierName}`,
         `Quantity: ${args.quantity} x ${args.skuName}`,
         '',
-        'Booked automatically by Restock Agent after human approval.',
+        'Booked automatically by StockPilot after human approval.',
       ].join('\n'),
       start: { date: start },
       end: { date: end },
