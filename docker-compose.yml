@@ -10,6 +10,8 @@ services:
       DEMO_TOOLS: ${DEMO_TOOLS:-true}
       # Optional Python forecast sidecar. Empty means use the TypeScript engine.
       FORECAST_SIDECAR_URL: ${FORECAST_SIDECAR_URL:-}
+      # Identity and audit database. A file on a named volume, not a service.
+      ADMIN_DB_PATH: /app/data/admin.db
     ports:
       - "4000:4000"
     volumes:
@@ -18,6 +20,8 @@ services:
       # Demo tools run the same reset script and read the same seed rows.
       - ./scripts:/app/scripts:ro
       - ./seed:/app/seed:ro
+      # Accounts and sessions survive a rebuild. `docker compose down -v` wipes them.
+      - admin_data:/app/data
     restart: unless-stopped
 
   web:
@@ -45,3 +49,8 @@ services:
       - "8001:8001"
     profiles: ["forecast"]
     restart: unless-stopped
+
+volumes:
+  # Accounts, sessions and the audit trail. Kept off a Windows bind mount on
+  # purpose: SQLite locking on a shared Windows folder is unreliable.
+  admin_data:

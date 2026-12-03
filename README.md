@@ -322,12 +322,13 @@ cd api
 npm test
 ```
 
-118 unit tests cover the forecast engine, supplier hard filters and scoring,
+126 unit tests cover the forecast engine, supplier hard filters and scoring,
 bounded splits, the budget allocator, guardrail order, the full decision
 pipeline, the scenario simulator, HMAC verification and the webhook state
 machine, the learning loop, analytics (including forecast backtesting),
-manager digests, risk classification, the Sheets read retry, and cache
-invalidation after a demo reset.
+manager digests, risk classification, the Sheets read retry, cache
+invalidation after a demo reset, and admin sessions, roles, soft delete and
+CSRF checks.
 
 A read-only pre-flight check for a running local stack. It never approves,
 rejects or sends anything, so it is safe to run between takes:
@@ -371,6 +372,66 @@ confirmation consumes the state the guide expects, so the loop is reset -> scan 
 approve one -> confirm -> reset. That is rehearsal bookkeeping, not part of the
 take.
 
+## Admin panel (extension, not in the approved v2.4 scope)
+
+`http://localhost:3000/admin` manages who can use the control tower. It is an
+extension added after the approved design, on the `feat/admin-panel` branch. The
+eight v2.4 capabilities do not depend on it.
+
+**Accounts and sessions are not stored in the Google Sheet.** They live in
+SQLite, in one file on the `admin_data` Docker volume
+(`/app/data/admin.db`). The Sheet is a shared document a human can edit by hand,
+so it is the wrong place for credentials and session tokens. SQLite gives the
+things the Sheet cannot: transactions, unique constraints, foreign keys, and a
+file you can back up or delete.
+
+First run: open `/admin`, and the only account you can create is the first admin.
+Every later account is created from that screen. There is no public sign-up.
+
+| Role | Can do |
+|---|---|
+| `admin` | Everything below, plus accounts, roles and the audit trail |
+| `manager` | Approve, reject and confirm orders |
+| `viewer` | Read-only |
+
+What the screen does:
+
+- **Create an account** - name, email, temporary password, role.
+- **Change a role** - from the table, one click.
+- **Reset a password** - the old hash is replaced, existing sessions are not
+  touched unless the account is disabled.
+- **Disable an account (soft delete)** - `active = 0`, every session for that
+  user is deleted, and the row stays so the audit trail keeps its actor. Nothing
+  is hard-deleted. Re-enable restores access.
+- **Audit trail** - newest first: `user.setup`, `auth.login`, `auth.login_failed`,
+  `auth.logout`, `user.create`, `user.update`.
+
+How it is protected:
+
+- Passwords are hashed with **scrypt** from Node's standard library
+  (`N=16384, r=8, p=1`, 16-byte salt), stored as `scrypt$N$r$p$salt$hash`.
+  Comparison is constant-time.
+- The session is a random 32-byte token in an **HttpOnly, SameSite=Lax cookie**
+  with a 7-day expiry. Only its SHA-256 hash is stored, so a stolen database file
+  does not hand over live sessions.
+- Every write needs a **`x-requested-with: StockPilot` header**, which a
+  cross-site HTML form cannot set, plus an **Origin allow-list**. Reads do not.
+- Five failed sign-ins per email in 15 minutes returns **429**, and a failed
+  lookup still pays for a scrypt run so a wrong email is not faster than a wrong
+  password.
+- **The last active admin cannot be demoted or disabled.**
+
+What it deliberately does not do: there is no compose-an-email screen, no
+purchase-order editor, and no product/supplier CRUD yet. Those are the next
+branch. The purchase order remains agent-drafted, and the quantity stays owned
+by the guardrails, because a free-text quantity would let a user bypass the
+ceiling and the cover cap.
+
+Local caveat: the cookie is `Secure=false` because the demo runs on
+`http://localhost`. That must flip behind HTTPS before any public deployment.
+`docker compose down -v` deletes the volume and every account with it; a normal
+rebuild keeps them.
+
 ## Project structure
 
 ```
@@ -388,12 +449,13 @@ api/
     calendar/        delivery follow-up events
     activity/        append-only audit log
     cron/            bearer-guarded scheduled entry point
+    admin/           SQLite accounts, sessions, roles and audit
   openapi.yaml       contract used to generate web types
 web/
   app/               dashboard, control tower, review, orders, simulator,
-                     runs, settings
+                     runs, settings, demo tools, admin
   components/        shell, badges, modals, trace panel, run button, UI primitives
-  lib/               API client, generated schema, formatters, hooks
+  lib/               API client, admin client, generated schema, formatters, hooks
 seed/                source-of-truth CSV headers and demo rows
 scripts/             sheet seeder and signed webhook sender
 forecast-service/    optional read-only Python forecast sidecar

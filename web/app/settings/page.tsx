@@ -203,6 +203,22 @@ export default function SettingsPage() {
           </Link>
         </div>
       </Card>
+
+      <Card className="mt-3">
+        <SectionHeader title="Admin" subtitle="Accounts, roles and audit" />
+        <div className="flex flex-col gap-2 p-5 text-[12px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            Sign in to manage who can use the control tower. Accounts and sessions
+            live in a local SQLite database, outside the Google Sheet.
+          </p>
+          <Link
+            href="/admin"
+            className="shrink-0 rounded-lg border border-line bg-white px-4 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Open admin
+          </Link>
+        </div>
+      </Card>
     </>
   );
 }

@@ -31,6 +31,12 @@ secrets/
 *service-account*.json
 credentials.json
 
+# local admin database (identity and audit); the container uses a named volume
+api/data/
+*.db
+*.db-wal
+*.db-shm
+
 # Word lock files
 ~$*
 
