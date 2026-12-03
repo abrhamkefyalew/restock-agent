@@ -78,6 +78,7 @@ Point at **Escalations**, if the panel is visible.
 Point at **Supplier baskets**.
 
 > "Pending lines are grouped by supplier. A manager can approve a whole basket,
+> after a confirmation step, and the app sends one email per line."
 > and each approval still goes through the same idempotent path as a single
 > click."
 
@@ -197,6 +198,13 @@ Open `api/src/domain/decision.engine.ts` and `api/src/domain/trace.ts`.
 
 ## 6:30 - Supplier confirmation, click-only
 
+**What this page is.** `http://localhost:3000/demo-tools` is a local stand-in for
+the supplier portal. It is hidden from the navigation, linked only from Settings,
+and disabled with `DEMO_TOOLS=false`. It has two actions: sign and send a real
+supplier confirmation, and reset the demo Sheet. It cannot draft, approve or
+edit a purchase order, so it does not bypass the human gate. If asked on camera:
+the supplier portal is simulated, the verification is not.
+
 1. Open **Settings**, scroll to **Demo tools**, click **Open demo tools**.
 2. Choose the sent order, keep a quantity below the ordered quantity, and click
    **Send supplier confirmation**.
@@ -220,9 +228,10 @@ node scripts/send-confirmation.cjs <poId> <supplierId> <confirmedQty> "only <con
 
 Run `cd api && npm test` and show the summary.
 
-> "The domain layer has 113 tests: forecast, sourcing, budget, guardrails, the
+> "The domain layer has 116 tests: forecast, sourcing, budget, guardrails, the
 > decision pipeline, the scenario simulator, HMAC verification, the transition
-> map, analytics backtesting, manager digests and the learning loop."
+> map, analytics backtesting, manager digests, the learning loop and the Sheets
+> read retry."
 
 Open `api/openapi.yaml`.
 
@@ -246,6 +255,10 @@ Close on the control tower.
   are the differentiators.
 
 ## Reset the demo state
+
+This is the second use of the same page. Opening it once for the confirmation
+and once for a reset is normal: the confirmation consumes the sent order, so a
+retake starts by restoring the seed.
 
 Click-only path:
 

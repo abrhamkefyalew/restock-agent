@@ -9,11 +9,26 @@ const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 /**
  * A short read cache. One dashboard page load can touch the same tab several
  * times (inventory, quotes, demand), and the Sheets API allows only a few
- * dozen reads per minute. Five seconds coalesces a burst without making a
- * manual Sheet edit feel stale. Every write through this service invalidates
- * the tab immediately, so the app never reads its own stale write.
+ * dozen reads per minute. Thirty seconds keeps a demo session warm: a page
+ * opened twice is served from memory, and a cold Sheets read that spikes to
+ * several seconds only happens once. Every write through this service
+ * invalidates the tab immediately, so the app never reads its own stale write.
  */
-const TABLE_CACHE_MS = 5_000;
+const TABLE_CACHE_MS = 30_000;
+
+/**
+ * A Sheets read that times out surfaces as a 500 and blanks the dashboard, so a
+ * transient network failure gets one retry. The per-request timeout keeps the
+ * worst case bounded: two 10-second attempts, not a request that hangs until the
+ * browser gives up. A 404 or a permission error fails immediately.
+ */
+const READ_ATTEMPTS = 2;
+const READ_TIMEOUT_MS = 10_000;
+const READ_RETRY_MS = 300;
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 @Injectable()
 export class SheetsService implements OnModuleInit {
@@ -59,6 +74,39 @@ export class SheetsService implements OnModuleInit {
         `could not read spreadsheet ${this.spreadsheetId}: ${message}`,
       );
     }
+
+    // Warm the tabs a demo touches first, so the first page load after
+    // `docker compose up` is not the slow one. Fire and forget: the server
+    // starts serving immediately and a failed warm-up only logs.
+    void this.warm();
+  }
+
+  private async warm(): Promise<void> {
+    const tabs = [
+      'inventory',
+      'suppliers',
+      'supplier_quotes',
+      'budgets',
+      'demand_history',
+      'purchase_orders',
+      'purchase_order_items',
+      'runs',
+      'agent_memory',
+      'activity_log',
+    ];
+    const startedAt = Date.now();
+    let failed = 0;
+    for (const tab of tabs) {
+      try {
+        await this.readTable(tab);
+      } catch (error) {
+        failed += 1;
+        this.logger.warn(`warm-up ${tab} failed: ${describeError(error)}`);
+      }
+    }
+    this.logger.log(
+      `warmed ${tabs.length - failed}/${tabs.length} tabs in ${Date.now() - startedAt} ms`,
+    );
   }
 
   async readTable(tab: string): Promise<Table> {
@@ -71,13 +119,9 @@ export class SheetsService implements OnModuleInit {
 
     const generation = this.generation.get(tab) ?? 0;
 
-    const request = this.client.spreadsheets.values
-      .get({
-        spreadsheetId: this.spreadsheetId,
-        range: `${tab}!A1:ZZ`,
-      })
-      .then((res) => {
-        const all = (res.data.values ?? []) as string[][];
+    const request = this.fetchRange(`${tab}!A1:ZZ`)
+      .then((data) => {
+        const all = (data.values ?? []) as string[][];
         const table =
           all.length === 0
             ? { header: [], rows: [] }
@@ -106,6 +150,46 @@ export class SheetsService implements OnModuleInit {
 
     this.inFlight.set(tab, request);
     return request;
+  }
+
+  /**
+   * One range read with bounded retries. A slow Sheets response is the most
+   * common transient failure in this app, and it used to blank the dashboard.
+   */
+  private async fetchRange(range: string): Promise<sheets_v4.Schema$ValueRange> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= READ_ATTEMPTS; attempt += 1) {
+      try {
+        const res = await this.client.spreadsheets.values.get(
+          {
+            spreadsheetId: this.spreadsheetId,
+            range,
+          },
+          { timeout: READ_TIMEOUT_MS, retry: false },
+        );
+        return res.data;
+      } catch (error) {
+        lastError = error;
+        if (attempt === READ_ATTEMPTS || !this.isTransient(error)) throw error;
+        this.logger.warn(
+          `sheet read ${range} attempt ${attempt} failed (${describeError(error)}), retrying`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, READ_RETRY_MS * attempt));
+      }
+    }
+    throw lastError;
+  }
+
+  private isTransient(error: unknown): boolean {
+    const code = (error as { code?: string })?.code ?? '';
+    const status = (error as { response?: { status?: number } })?.response?.status ?? 0;
+    return (
+      ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE'].includes(
+        code,
+      ) ||
+      status === 429 ||
+      status >= 500
+    );
   }
 
   private invalidate(tab: string): void {

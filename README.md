@@ -322,11 +322,11 @@ cd api
 npm test
 ```
 
-113 unit tests cover the forecast engine, supplier hard filters and scoring,
+116 unit tests cover the forecast engine, supplier hard filters and scoring,
 bounded splits, the budget allocator, guardrail order, the full decision
 pipeline, the scenario simulator, HMAC verification and the webhook state
 machine, the learning loop, analytics (including forecast backtesting),
-manager digests and risk classification.
+manager digests, risk classification and the Sheets read retry.
 
 A read-only pre-flight check for a running local stack. It never approves,
 rejects or sends anything, so it is safe to run between takes:
@@ -339,6 +339,36 @@ It verifies the integrations, the catalogue, the draft invariants (one draft per
 SKU, quantity inside the PO ceiling, a stored decision trace, an email greeting
 that names the right supplier), run detail, the control-tower surfaces and the
 demo tools. Exit code 0 means the demo state is clean.
+
+## Demo tools (local only)
+
+`http://localhost:3000/demo-tools` is a presenter aid, not part of the product
+workflow. It is hidden from the main navigation, linked only from Settings, and
+gated by `DEMO_TOOLS` (on by default in the local build; set it to `false` and
+the two actions return 404 while the page reports itself disabled).
+
+It holds exactly two actions:
+
+- **Supplier confirmation.** Lists orders in `sent` status, then signs the same
+  payload a supplier portal would send - HMAC-SHA256 over `timestamp.rawBody` -
+  and posts it to the real `POST /api/procurement/supplier-confirmation`. The
+  signature check, the five-minute window, the state machine and the short-fill
+  outcome all run for real. Only the sender is a button instead of a supplier.
+- **Reset demo data.** Runs the same `scripts/seed-sheet.cjs` as the terminal
+  path and leaves the Sheet at the seed state. It wipes purchase orders, runs
+  and the activity log. It sends no email.
+
+Why it exists: the demo is click-only, so no step may need a terminal. The
+confirmation would otherwise require `send-confirmation.cjs`.
+
+What it is not: a product feature, a test bypass, or a way around approval. It
+cannot draft, approve, reject or edit an order, and it cannot change a quantity.
+Every state it produces goes through the same code path as the real thing.
+
+This also explains why demo QA keeps returning to it. Verifying an approval or a
+confirmation consumes the state the guide expects, so the loop is reset -> scan ->
+approve one -> confirm -> reset. That is rehearsal bookkeeping, not part of the
+take.
 
 ## Project structure
 
@@ -411,8 +441,10 @@ Tests: `cd forecast-service; python -m unittest discover -s tests`.
   has no row limit; the smaller set keeps the walkthrough readable.
 - Google Sheets is the database. This is deliberate for the assignment, but a
   production build would move to Postgres or Firestore with the sheet as an
-  import/export surface. A five-second read cache keeps the app inside the
-  per-minute Sheets quota during a burst.
+  import/export surface. A thirty-second read cache, warmed at startup, keeps
+  the app inside the per-minute Sheets quota and makes a repeat page load
+  instant; every write invalidates the tab, so the app never reads its own
+  stale write.
 - When no supplier can arrive before the projected stockout, the line is
   escalated rather than ordered. The control tower shows the fastest quote and
   its lateness; the manager decides whether to expedite or accept a short

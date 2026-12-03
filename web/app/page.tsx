@@ -85,8 +85,18 @@ export default function DashboardPage() {
         }
       />
 
-      {inventory.error && (
-        <ErrorState message={inventory.error} onRetry={inventory.reload} />
+      {/* The inventory, queue and run counts are separate calls. One banner
+          covers all three: without it, a failed call renders as "0 awaiting"
+          and "No runs yet", which looks like data loss on screen. */}
+      {(inventory.error || pending.error || runs.error) && (
+        <ErrorState
+          message={inventory.error ?? pending.error ?? runs.error ?? 'Could not load the dashboard'}
+          onRetry={() => {
+            inventory.reload();
+            pending.reload();
+            runs.reload();
+          }}
+        />
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -112,8 +122,14 @@ export default function DashboardPage() {
             />
             <Stat
               label="Awaiting approval"
-              value={pendingOrders.length}
-              hint={`${etb(pendingValue)} in draft orders`}
+              value={pending.data ? pendingOrders.length : '-'}
+              hint={
+                pending.error
+                  ? 'Queue did not load'
+                  : pending.data
+                    ? `${etb(pendingValue)} in draft orders`
+                    : 'Loading queue'
+              }
               tone={pendingOrders.length ? 'info' : 'neutral'}
               icon={<Icon name="review" className="h-4 w-4" />}
             />
@@ -324,7 +340,11 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="px-5 py-10 text-center text-[12px] text-slate-500">
-                No runs yet. Run the agent to start.
+                {runs.data
+                  ? 'No runs yet. Run the agent to start.'
+                  : runs.error
+                    ? 'Run history did not load.'
+                    : 'Loading run history...'}
               </div>
             )}
           </Card>

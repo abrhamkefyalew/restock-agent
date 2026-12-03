@@ -34,6 +34,7 @@ export default function ProcurementPage() {
   const exceptions = useApi<SourcingException[]>('/api/procurement/exceptions');
   const [busy, setBusy] = useState<string | null>(null);
   const [detail, setDetail] = useState<SupplierBasket | null>(null);
+  const [confirmBasket, setConfirmBasket] = useState<SupplierBasket | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'good' | 'bad' } | null>(
@@ -364,7 +365,7 @@ export default function ProcurementPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => approveBasket(basket)}
+                        onClick={() => setConfirmBasket(basket)}
                         disabled={busy !== null}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-semibold text-[#062219] hover:bg-emerald-400 disabled:opacity-60"
                       >
@@ -510,7 +511,11 @@ export default function ProcurementPage() {
               </button>
               <button
                 type="button"
-                onClick={() => approveBasket(detail)}
+                onClick={() => {
+                  const basket = detail;
+                  setDetail(null);
+                  setConfirmBasket(basket);
+                }}
                 disabled={busy !== null}
                 className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-[12px] font-semibold text-[#062219] hover:bg-emerald-400 disabled:opacity-60"
               >
@@ -582,6 +587,51 @@ export default function ProcurementPage() {
               sends its own email and a retry cannot duplicate it. Nothing is sent until
               you confirm.
             </p>
+          </div>
+        </Modal>
+      )}
+
+      {confirmBasket && (
+        <Modal
+          title="Send this supplier basket?"
+          subtitle={`${confirmBasket.supplierName} - ${confirmBasket.orders.length} line(s) - ${etb(
+            confirmBasket.totalEtb,
+          )}`}
+          width="max-w-lg"
+          onClose={() => setConfirmBasket(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setConfirmBasket(null)}
+                className="rounded-lg border border-line px-3.5 py-2 text-[12px] font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const basket = confirmBasket;
+                  setConfirmBasket(null);
+                  void approveBasket(basket);
+                }}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-[12px] font-semibold text-[#062219] hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {busy ? (
+                  <Spinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Icon name="check" className="h-3.5 w-3.5" />
+                )}
+                Send {confirmBasket.orders.length} order(s)
+              </button>
+            </>
+          }
+        >
+          <div className="p-5 text-[12px] leading-relaxed text-slate-600">
+            Approving sends one supplier email per line and requests a delivery
+            follow-up for each. It cannot be undone from the app, so check the
+            supplier and the total first.
           </div>
         </Modal>
       )}
