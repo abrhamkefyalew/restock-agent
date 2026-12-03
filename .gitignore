@@ -33,3 +33,6 @@ credentials.json
 
 # Word lock files
 ~$*
+
+# generated PDFs (regenerated manually, never committed)
+docs/*.pdf
