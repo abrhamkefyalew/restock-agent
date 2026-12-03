@@ -36,3 +36,9 @@ credentials.json
 
 # generated PDFs (regenerated manually, never committed)
 docs/*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
