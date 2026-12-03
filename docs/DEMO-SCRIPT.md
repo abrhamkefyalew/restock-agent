@@ -4,8 +4,10 @@ Target length: 6 to 8 minutes. Record at 1440p or 1080p, browser zoom 100%.
 
 ## Before recording
 
-1. Start the API: `cd api && npm run start:dev`
-2. Start the web: `cd web && npm run dev`
+1. Start the API from its build: `cd api && npm run start`
+   (`npm run start:dev` also works, but the first request is slower.)
+2. Start the web from its build: `cd web && npm run start`
+   (`npm run dev` also works; the production build avoids the first-compile pause.)
 3. Open `http://localhost:3000` and check the dashboard loads.
 4. Close every tab that shows `.env`, API keys, the service account JSON, or the
    terminal history. Never show a secret on camera.
@@ -18,8 +20,20 @@ Target length: 6 to 8 minutes. Record at 1440p or 1080p, browser zoom 100%.
    - `api/src/purchase-orders/purchase-orders.service.ts`
    - `web/app/review/page.tsx`
    - `api/openapi.yaml`
-7. Make sure the demo state is clean: one or two sent orders and several pending
-   drafts. If starting fresh, click **Run agent** once.
+7. Confirm the demo state: 11 purchase orders total - 8 pending, 2 sent, 1
+   rejected - and 1 recorded run. The dashboard should show 8 critical and 3 at
+   risk. If the counts are different, see "Reset the demo state" at the end.
+
+### Live scan caveat
+
+The primary model (`gemini-3.8-flash`) is currently returning 503 high-demand,
+so a live scan spends about 20 seconds on retries before the fallback model
+completes. It also creates 11 new drafts, which doubles the queue. Pick one:
+
+- **Recommended:** skip the live scan and use the existing run detail as the
+  scan evidence. The recording stays tight and the queue stays clean.
+- **Alternative:** run the live scan at the very end, after the approval demo,
+  and stop recording while it finishes. Do not run it before approving.
 
 ## 0:00 - What the problem is
 
@@ -43,12 +57,20 @@ Point at the four metrics and the priority queue.
 > model only decides how much and why. That keeps the AI out of the part where a
 > hallucination would be expensive."
 
-## 1:00 - Live scan
+## 1:00 - The scan (live or recorded)
 
-Click **Run agent**. While it runs, explain:
+Open **Agent runs** and the latest run, `RUN-20261202-204347`.
+
+> "This is one real scan. It read all 18 SKUs, flagged 11 at risk, and drafted 11
+> purchase orders in 23 seconds using the fallback model. The run record stores
+> the trigger, model, token counts, duration and every order it produced."
+
+If you chose the live scan, click **Run agent** here instead, and explain while
+it runs:
 
 > "This calls the NestJS API. It reads the inventory and suppliers tabs, computes
-> days of cover, selects the at-risk SKUs, and sends only those to Gemini."
+> days of cover, selects the at-risk SKUs, and sends only those to Gemini. The
+> primary model is rate-limited right now, so it retries and falls back."
 
 When the review queue opens:
 
@@ -188,3 +210,17 @@ Close on the dashboard.
 - Skip `web/app/review/page.tsx`.
 - Skip the Docker section.
 - Keep the guardrail and approval sections. They are the differentiators.
+
+## Reset the demo state
+
+Only needed if a rehearsal sends or rejects more orders than planned.
+
+1. In the Sheet, clear rows 2 and below in `purchase_orders`, `runs` and
+   `activity_log`. Keep the header row.
+2. In the UI, click **Run agent** once and wait for the review queue.
+3. Approve `PO-20261202-0001` and `PO-20261202-0002`.
+4. Reject `PO-20261202-0011` with a reason.
+
+The result is the 8 pending / 2 sent / 1 rejected state the script expects.
+Approval is idempotent, so a double click during rehearsal does not send twice.
+
