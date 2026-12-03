@@ -52,6 +52,11 @@ export class ProcurementController {
     return this.procurement.listMemory();
   }
 
+  @Post('memory/reset')
+  resetMemory() {
+    return this.procurement.resetMemory();
+  }
+
   @Post('budget-check')
   budgetCheck(@Body() body: BudgetCheckDto) {
     const lines = body.lines.map((line) => ({

@@ -153,6 +153,21 @@ export class SheetsService implements OnModuleInit {
       requestBody: { values: [[value]] },
     });
   }
+
+  /**
+   * Clears every data row while keeping the header. Used by the learning-loop
+   * reset so the tab shape stays valid.
+   */
+  async clearRows(tab: string, fromRow = 2): Promise<number> {
+    const table = await this.readTable(tab);
+    const removed = table.rows.length;
+    this.invalidate(tab);
+    await this.client.spreadsheets.values.clear({
+      spreadsheetId: this.spreadsheetId,
+      range: `${tab}!A${fromRow}:ZZ`,
+    });
+    return removed;
+  }
 }
 
 export function columnLetter(index: number): string {

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { dateTime, etb, number } from '@/lib/format';
+import { date, dateTime, etb, number } from '@/lib/format';
 import type {
   AnalyticsSummary,
   MemoryRow,
@@ -12,7 +12,8 @@ import type {
 } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 import { Icon } from '@/components/Icon';
-import { Pill } from '@/components/Badges';
+import { OrderStatusBadge, Pill, PriorityBadge } from '@/components/Badges';
+import { Modal } from '@/components/Modal';
 import { RunAgentButton } from '@/components/RunAgentButton';
 import { Toast } from '@/components/Toast';
 import {
@@ -32,6 +33,9 @@ export default function ProcurementPage() {
   const memory = useApi<MemoryRow[]>('/api/procurement/memory');
   const exceptions = useApi<SourcingException[]>('/api/procurement/exceptions');
   const [busy, setBusy] = useState<string | null>(null);
+  const [detail, setDetail] = useState<SupplierBasket | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'good' | 'bad' } | null>(
     null,
   );
@@ -61,6 +65,7 @@ export default function ProcurementPage() {
       analytics.reload();
       baskets.reload();
       memory.reload();
+      if (result.failed.length === 0) setDetail(null);
     } catch (cause) {
       setToast({
         message: cause instanceof Error ? cause.message : String(cause),
@@ -68,6 +73,30 @@ export default function ProcurementPage() {
       });
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function resetMemory() {
+    setResetting(true);
+    try {
+      const result = await api.post<{ cleared: number }>(
+        '/api/procurement/memory/reset',
+        {},
+      );
+      setToast({
+        message: `Learning loop reset. ${result.cleared} stored row(s) cleared.`,
+        tone: 'good',
+      });
+      setResetOpen(false);
+      memory.reload();
+      analytics.reload();
+    } catch (cause) {
+      setToast({
+        message: cause instanceof Error ? cause.message : String(cause),
+        tone: 'bad',
+      });
+    } finally {
+      setResetting(false);
     }
   }
 
@@ -307,19 +336,28 @@ export default function ProcurementPage() {
                     <p className="truncate text-[11px] text-slate-500">
                       {basket.orders.map((order) => order.skuName).join(', ')}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => approveBasket(basket)}
-                      disabled={busy !== null}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-semibold text-[#062219] hover:bg-emerald-400 disabled:opacity-60"
-                    >
-                      {busy === basket.supplierId ? (
-                        <Spinner className="h-3 w-3" />
-                      ) : (
-                        <Icon name="check" className="h-3 w-3" />
-                      )}
-                      Approve basket
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDetail(basket)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => approveBasket(basket)}
+                        disabled={busy !== null}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-semibold text-[#062219] hover:bg-emerald-400 disabled:opacity-60"
+                      >
+                        {busy === basket.supplierId ? (
+                          <Spinner className="h-3 w-3" />
+                        ) : (
+                          <Icon name="check" className="h-3 w-3" />
+                        )}
+                        Approve basket
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -394,6 +432,15 @@ export default function ProcurementPage() {
           <SectionHeader
             title="Learning loop"
             subtitle="Bounded, decaying objections from past rejections"
+            action={
+              <button
+                type="button"
+                onClick={() => setResetOpen(true)}
+                className="rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            }
           />
           {memory.error && <ErrorState message={memory.error} onRetry={memory.reload} />}
           {memory.loading && !memory.data ? (
@@ -425,6 +472,141 @@ export default function ProcurementPage() {
           )}
         </Card>
       </div>
+
+      {detail && (
+        <Modal
+          title={detail.supplierName}
+          subtitle={`${detail.supplierId} - ${detail.orders.length} line(s) - ${etb(
+            detail.totalEtb,
+          )}`}
+          width="max-w-4xl"
+          onClose={() => setDetail(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setDetail(null)}
+                className="rounded-lg border border-line px-3.5 py-2 text-[12px] font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => approveBasket(detail)}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-[12px] font-semibold text-[#062219] hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {busy === detail.supplierId ? (
+                  <Spinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Icon name="check" className="h-3.5 w-3.5" />
+                )}
+                Approve basket
+              </button>
+            </>
+          }
+        >
+          <div className="p-5">
+            <div className="overflow-x-auto rounded-xl border border-line">
+              <table className="w-full min-w-[720px] text-left text-[11px]">
+                <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Order</th>
+                    <th className="px-3 py-2 font-semibold">SKU</th>
+                    <th className="px-3 py-2 text-right font-semibold">Qty</th>
+                    <th className="px-3 py-2 text-right font-semibold">Unit</th>
+                    <th className="px-3 py-2 text-right font-semibold">Line total</th>
+                    <th className="px-3 py-2 font-semibold">Expected</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {detail.orders.map((order) => (
+                    <tr key={order.poId}>
+                      <td className="px-3 py-2.5">
+                        <span className="font-mono text-[10px] text-slate-600">
+                          {order.poId}
+                        </span>
+                        <div className="mt-1">
+                          <PriorityBadge priority={order.priority} />
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <p className="font-medium text-ink">{order.skuName}</p>
+                        <p className="font-mono text-[9px] text-slate-400">{order.sku}</p>
+                      </td>
+                      <td className="num px-3 py-2.5 text-right">{number(order.quantity)}</td>
+                      <td className="num px-3 py-2.5 text-right">{etb(order.unitCostEtb)}</td>
+                      <td className="num px-3 py-2.5 text-right font-medium">
+                        {etb(order.totalEtb)}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-600">
+                        {date(order.expectedDelivery)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <OrderStatusBadge status={order.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-[11px]">
+              <span className="text-slate-500">
+                {detail.orders.length} line(s) for {detail.supplierName}
+              </span>
+              <span className="num font-semibold text-ink">{etb(detail.totalEtb)}</span>
+            </div>
+
+            <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+              Approval uses the same idempotent path as a single order, so each line
+              sends its own email and a retry cannot duplicate it. Nothing is sent until
+              you confirm.
+            </p>
+          </div>
+        </Modal>
+      )}
+
+      {resetOpen && (
+        <Modal
+          title="Reset the learning loop"
+          subtitle="Clear every stored supplier bias"
+          width="max-w-lg"
+          onClose={() => setResetOpen(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setResetOpen(false)}
+                className="rounded-lg border border-line px-3.5 py-2 text-[12px] font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={resetMemory}
+                disabled={resetting}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-[12px] font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+              >
+                {resetting ? 'Resetting...' : 'Reset learning'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3 p-5 text-[12px] leading-relaxed text-slate-600">
+            <p>
+              This clears the <span className="font-mono">agent_memory</span> tab. It
+              removes the capped cost, lead-time, reliability and MOQ biases learned from
+              past rejections.
+            </p>
+            <p>
+              Orders, quotes, budgets and the activity log are not changed, and nothing is
+              sent.
+            </p>
+          </div>
+        </Modal>
+      )}
 
       {toast && (
         <Toast message={toast.message} tone={toast.tone} onClose={() => setToast(null)} />

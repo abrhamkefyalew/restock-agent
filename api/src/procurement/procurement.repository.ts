@@ -84,6 +84,11 @@ export class ProcurementRepository {
       }));
   }
 
+  /** Clears learned biases while keeping the sheet header row. */
+  async clearMemory(): Promise<number> {
+    return this.sheets.clearRows(TAB.agentMemory);
+  }
+
   /**
    * Active cost biases for a product category, from the bounded learning loop.
    * The total per supplier is capped at 10% so memory can never dominate the

@@ -3,6 +3,7 @@
  *
  *   node scripts/seed-sheet.cjs            # write everything
  *   node scripts/seed-sheet.cjs --dry-run  # parse and report only
+ *   node scripts/seed-sheet.cjs --only=agent_memory  # one tab only
  *
  * Creates missing tabs, clears each tab, then writes the header and rows in one
  * call. Safe to re-run: the Sheet always ends up matching the CSV files.
@@ -16,8 +17,12 @@ const { google } = require(
 const ROOT = path.join(__dirname, '..');
 const SEED = path.join(ROOT, 'seed');
 const DRY_RUN = process.argv.includes('--dry-run');
+const ONLY = (() => {
+  const arg = process.argv.find((value) => value.startsWith('--only='));
+  return arg ? arg.slice('--only='.length).trim() : '';
+})();
 
-const TABS = [
+const ALL_TABS = [
   'inventory',
   'suppliers',
   'supplier_quotes',
@@ -29,6 +34,13 @@ const TABS = [
   'runs',
   'agent_memory',
 ];
+
+const TABS = ONLY ? ALL_TABS.filter((tab) => tab === ONLY) : ALL_TABS;
+if (ONLY && TABS.length === 0) {
+  throw new Error(
+    `unknown tab "${ONLY}"; choose one of: ${ALL_TABS.join(', ')}`,
+  );
+}
 
 function loadEnv() {
   const file = path.join(ROOT, '.env');

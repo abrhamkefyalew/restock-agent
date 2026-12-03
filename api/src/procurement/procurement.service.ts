@@ -271,6 +271,11 @@ export class ProcurementService {
     return this.repo.listMemory();
   }
 
+  async resetMemory() {
+    const cleared = await this.repo.clearMemory();
+    return { cleared };
+  }
+
   /**
    * Budget check across a set of proposed lines. The agent calls this before
    * drafting so a category can never be silently overspent.
