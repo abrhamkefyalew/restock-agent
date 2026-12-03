@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { GeminiModule } from '../gemini/gemini.module';
 import { InventoryModule } from '../inventory/inventory.module';
+import { MailerModule } from '../mailer/mailer.module';
 import { ProcurementModule } from '../procurement/procurement.module';
 import { PurchaseOrdersModule } from '../purchase-orders/purchase-orders.module';
 import { AgentController } from './agent.controller';
@@ -11,6 +12,7 @@ import { RunsModule } from './runs.module';
   imports: [
     InventoryModule,
     GeminiModule,
+    MailerModule,
     PurchaseOrdersModule,
     ProcurementModule,
     RunsModule,

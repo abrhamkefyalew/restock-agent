@@ -5,7 +5,7 @@ import { planSku, PlanSettings, SkuPlan } from '../domain/decision.engine';
 import { expectedShortfall } from '../domain/forecast.engine';
 import { priorityFor } from '../domain/guardrails';
 import { addDays, dateOnly, newRunId } from '../domain/ids';
-import { fallbackEmail } from '../domain/mail.template';
+import { fallbackEmail, managerDigest } from '../domain/mail.template';
 import {
   AgentDecision,
   BudgetAllocationLine,
@@ -21,6 +21,7 @@ import {
 import { GeminiService, GeminiUnavailableError } from '../gemini/gemini.service';
 import { InventoryRepository } from '../inventory/inventory.repository';
 import { InventoryService } from '../inventory/inventory.service';
+import { MailerService } from '../mailer/mailer.service';
 import { ProcurementRepository } from '../procurement/procurement.repository';
 import { PurchaseOrdersRepository } from '../purchase-orders/purchase-orders.repository';
 import { PurchaseOrdersService } from '../purchase-orders/purchase-orders.service';
@@ -42,6 +43,7 @@ export class AgentService {
     private readonly orderService: PurchaseOrdersService,
     private readonly settings: SettingsService,
     private readonly activity: ActivityService,
+    private readonly mailer: MailerService,
   ) {}
 
   /** True while a scan is in flight. The controller uses this for a 409. */
@@ -448,6 +450,7 @@ export class AgentService {
           runId,
           `${run.skusScanned} SKUs scanned, ${run.skusAtRisk} at risk, ${run.posDrafted} drafts via ${run.model}; ${run.savingsEtb} ETB saved versus the single-supplier plan.`,
         );
+        await this.sendManagerDigest(run, created);
       }
 
       return { run, drafts: created, skipped };
@@ -469,6 +472,34 @@ export class AgentService {
       throw error;
     } finally {
       this.activeRun = null;
+    }
+  }
+
+  /**
+   * One digest per scan to the store manager. It is deliberately best effort:
+   * a mail outage must never fail a completed run or hide the drafts.
+   */
+  private async sendManagerDigest(run: Run, orders: PurchaseOrder[]): Promise<void> {
+    if (orders.length === 0) return;
+    const to = this.settings.managerEmail;
+    if (!to) {
+      this.logger.warn('manager digest skipped: set MANAGER_EMAIL or MAIL_TO_OVERRIDE');
+      return;
+    }
+    try {
+      const { subject, body } = managerDigest(run, orders);
+      const result = await this.mailer.send({ to, subject, body });
+      await this.activity.log(
+        'agent',
+        'digest.sent',
+        'run',
+        run.runId,
+        `${orders.length} drafts summarised to ${result.deliveredTo} via ${result.provider}`,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`manager digest failed for ${run.runId}: ${message}`);
+      await this.activity.log('agent', 'digest.failed', 'run', run.runId, message);
     }
   }
 

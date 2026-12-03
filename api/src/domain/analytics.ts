@@ -1,10 +1,12 @@
 import {
   Budget,
+  DemandPoint,
   InventoryRow,
   PurchaseOrder,
   Run,
   SupplierScorecard,
 } from './types';
+import { dailyTotals, forecastDemand, parseDate } from './forecast.engine';
 
 export interface CategorySpend {
   category: string;
@@ -23,6 +25,8 @@ export interface CategoryBudgetView {
 export interface AnalyticsSummary {
   spendEtb: number;
   savingsEtb: number;
+  forecastAccuracyPct: number;
+  forecastAccuracySamples: number;
   pendingApprovals: number;
   posSent: number;
   posConfirmed: number;
@@ -45,9 +49,70 @@ export interface AnalyticsInput {
   budgets?: Budget[];
   runs?: Run[];
   inventory?: InventoryRow[];
+  history?: DemandPoint[];
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+const mean = (values: number[]): number =>
+  values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/**
+ * Rolling backtest of the forecast the planner actually uses. For every SKU
+ * with enough history, the last seven days are held out, the forecast is built
+ * from the days before that, and the predicted daily demand is compared with
+ * what was really sold. Accuracy is 100 minus the mean absolute percentage
+ * error. It measures the method, not a stored prediction, and the sample count
+ * is returned so a thin history cannot look like a strong score.
+ */
+export function forecastAccuracy(
+  history: DemandPoint[],
+  holdoutDays = 7,
+): { accuracyPct: number; samples: number } {
+  const bySku = new Map<string, DemandPoint[]>();
+  for (const point of history) {
+    if (!point || !point.sku) continue;
+    const key = point.sku.toUpperCase();
+    const bucket = bySku.get(key);
+    if (bucket) bucket.push(point);
+    else bySku.set(key, [point]);
+  }
+
+  const errors: number[] = [];
+  for (const [sku, points] of bySku) {
+    const daily = dailyTotals(points);
+    if (daily.length < holdoutDays + 14) continue;
+
+    const train = daily.slice(0, -holdoutDays);
+    const test = daily.slice(-holdoutDays);
+    const avg7 = mean(train.slice(-7).map((day) => day.units));
+    const avg30 = mean(train.slice(-30).map((day) => day.units));
+    if (avg7 <= 0 && avg30 <= 0) continue;
+
+    const lastTrainDate = train[train.length - 1].date;
+    const trained = points.filter((point) => point.date <= lastTrainDate);
+    const forecast = forecastDemand({
+      sku,
+      avgDailySales7d: avg7,
+      avgDailySales30d: avg30,
+      onHand: 0,
+      leadTimeDays: holdoutDays,
+      history: trained,
+      now: parseDate(lastTrainDate),
+    });
+
+    const actual = mean(test.map((day) => day.units));
+    if (actual <= 0) continue;
+    errors.push(Math.min(1, Math.abs(actual - forecast.dailyDemand) / actual));
+  }
+
+  if (errors.length === 0) return { accuracyPct: 0, samples: 0 };
+  const mape = mean(errors);
+  return {
+    accuracyPct: Math.round(Math.max(0, 1 - mape) * 1000) / 10,
+    samples: errors.length,
+  };
+}
 
 const COMMITTED: PurchaseOrder['status'][] = [
   'sent',
@@ -177,11 +242,15 @@ export function buildAnalytics(input: AnalyticsInput): AnalyticsSummary {
     };
   });
 
+  const accuracy = forecastAccuracy(input.history ?? []);
+
   return {
     spendEtb,
     savingsEtb: round2(
       runs.reduce((sum, run) => sum + (run.savingsEtb ?? 0), 0),
     ),
+    forecastAccuracyPct: accuracy.accuracyPct,
+    forecastAccuracySamples: accuracy.samples,
     pendingApprovals: orders.filter((po) => po.status === 'pending_approval').length,
     // "Sent" means the email reached the supplier, whatever the supplier has
     // answered since. A short fill is still a dispatched order.

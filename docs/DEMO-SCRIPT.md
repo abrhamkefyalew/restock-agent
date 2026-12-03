@@ -216,9 +216,9 @@ status in the Sheet before this section.
 
 Run `cd api && npm test` and show the summary.
 
-> "The domain layer has 92 tests: forecast, sourcing, budget, guardrails, the
+> "The domain layer has 105 tests: forecast, sourcing, budget, guardrails, the
 > decision pipeline, the scenario simulator, HMAC verification, the transition
-> map and the learning loop."
+> map, analytics backtesting, manager digests and the learning loop."
 
 Open `api/openapi.yaml`.
 

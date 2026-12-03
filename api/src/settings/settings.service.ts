@@ -45,6 +45,12 @@ export class SettingsService {
     return value && value.trim() !== '' ? value.trim() : null;
   }
 
+  /** Recipient for the post-scan digest. Falls back to the test redirect. */
+  get managerEmail(): string | null {
+    const value = this.config.get<string>('MANAGER_EMAIL');
+    return value && value.trim() !== '' ? value.trim() : this.mailToOverride;
+  }
+
   snapshot() {
     return {
       poCeilingEtb: this.guardrails.poCeilingEtb,

@@ -322,10 +322,11 @@ cd api
 npm test
 ```
 
-96 unit tests cover the forecast engine, supplier hard filters and scoring,
+105 unit tests cover the forecast engine, supplier hard filters and scoring,
 bounded splits, the budget allocator, guardrail order, the full decision
 pipeline, the scenario simulator, HMAC verification and the webhook state
-machine, the learning loop and risk classification.
+machine, the learning loop, analytics (including forecast backtesting),
+manager digests and risk classification.
 
 ## Project structure
 
@@ -372,6 +373,10 @@ comparison, and the API silently falls back to TypeScript on any error.
 $env:FORECAST_SIDECAR_URL="http://forecast:8001"
 docker compose --profile forecast up -d --build
 ```
+
+> The solution design mentions port 8000 for the sidecar. The build uses 8001
+> to stay clear of other local services; the API port and the Docker mapping
+> are unchanged.
 
 - One command to prove it works and return to the safe default. It runs the same
   in PowerShell, cmd, Git Bash and the VS Code terminal:

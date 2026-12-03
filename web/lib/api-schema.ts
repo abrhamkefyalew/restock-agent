@@ -541,6 +541,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read-only forecast through the optional Python sidecar, or TypeScript */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        sku: string;
+                        avgDailySales7d: number;
+                        avgDailySales30d?: number;
+                        onHand?: number;
+                        onOrder?: number;
+                        leadTimeDays: number;
+                        promotionLift?: number;
+                        history?: {
+                            sku?: string;
+                            date: string;
+                            unitsSold: number;
+                            promotionFlag?: boolean;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Forecast plus the engine that answered */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            source: "python" | "typescript";
+                            fallbackReason?: string;
+                            forecast: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -813,6 +874,44 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/procurement/memory/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear learned supplier biases, keeping the header row */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Number of cleared rows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            cleared: number;
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1390,6 +1489,8 @@ export interface components {
         AnalyticsSummary: {
             spendEtb: number;
             savingsEtb: number;
+            forecastAccuracyPct: number;
+            forecastAccuracySamples: number;
             pendingApprovals: number;
             posSent: number;
             posConfirmed: number;

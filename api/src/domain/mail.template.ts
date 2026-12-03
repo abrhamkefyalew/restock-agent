@@ -1,4 +1,4 @@
-import { InventoryItemView } from './types';
+import { InventoryItemView, PurchaseOrder, Run } from './types';
 
 /**
  * Deterministic email copy. Gemini writes the primary copy, but if the model is
@@ -23,6 +23,40 @@ export function fallbackEmail(
     'Thank you,',
     'StockPilot',
     'on behalf of the inventory team',
+  ].join('\n');
+
+  return { subject, body };
+}
+
+/**
+ * One digest per scan to the store manager. It summarises what the agent
+ * drafted and states plainly that nothing was sent. It is not a supplier email
+ * and it never carries credentials or supplier contacts.
+ */
+export function managerDigest(
+  run: Run,
+  orders: PurchaseOrder[],
+): { subject: string; body: string } {
+  const urgent = orders.filter((order) => order.priority === 'urgent').length;
+  const subject =
+    orders.length === 1
+      ? `StockPilot: 1 draft${urgent > 0 ? ', 1 urgent' : ''}`
+      : `StockPilot: ${orders.length} drafts${urgent > 0 ? `, ${urgent} urgent` : ''}`;
+
+  const lines = orders.map((order) => {
+    const flag = order.priority === 'urgent' ? ' [urgent]' : '';
+    const due = order.expectedDelivery ?? 'date to confirm';
+    return `- ${order.poId} ${order.skuName} (${order.sku}): ${order.quantity} units from ${order.supplierName}, ${Math.round(order.totalEtb)} ETB, due ${due}${flag}`;
+  });
+
+  const body = [
+    `Run ${run.runId} scanned ${run.skusScanned} SKUs and found ${run.skusAtRisk} at risk.`,
+    `${orders.length} purchase order draft(s) are waiting for approval. Nothing has been sent.`,
+    '',
+    ...lines,
+    '',
+    'Review and approve in the StockPilot review queue.',
+    'StockPilot',
   ].join('\n');
 
   return { subject, body };

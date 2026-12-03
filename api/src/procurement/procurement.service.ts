@@ -134,17 +134,19 @@ export class ProcurementService {
   }
 
   async analytics() {
-    const [orders, runs, budgets, inventory] = await Promise.all([
+    const [orders, runs, budgets, inventory, history] = await Promise.all([
       this.orders.list({ limit: 5000 }),
       this.runs.list(500),
       this.repo.listBudgets(),
       this.inventory.rawAll(),
+      this.repo.listDemand(),
     ]);
     return buildAnalytics({
       purchaseOrders: orders,
       runs,
       budgets,
       inventory,
+      history,
     });
   }
 

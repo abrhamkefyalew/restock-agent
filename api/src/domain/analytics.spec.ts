@@ -148,4 +148,35 @@ describe('buildAnalytics', () => {
     expect(summary.pendingApprovals).toBe(1);
     expect(summary.bySupplier).toHaveLength(0);
   });
+
+  it('reports a forecast accuracy backtest and its sample count', () => {
+    const history = Array.from({ length: 21 }, (_, index) => ({
+      sku: 'SKU-1010',
+      date: new Date(Date.UTC(2026, 10, 1 + index)).toISOString().slice(0, 10),
+      unitsSold: 20 + (index % 3),
+      promotionFlag: false,
+    }));
+
+    const summary = buildAnalytics({
+      purchaseOrders: [],
+      budgets,
+      inventory,
+      history,
+    });
+
+    expect(summary.forecastAccuracySamples).toBe(1);
+    expect(summary.forecastAccuracyPct).toBeGreaterThan(0);
+    expect(summary.forecastAccuracyPct).toBeLessThanOrEqual(100);
+  });
+
+  it('returns an empty accuracy sample when there is no history', () => {
+    const summary = buildAnalytics({
+      purchaseOrders: [],
+      budgets,
+      inventory,
+    });
+
+    expect(summary.forecastAccuracySamples).toBe(0);
+    expect(summary.forecastAccuracyPct).toBe(0);
+  });
 });

@@ -306,6 +306,50 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/forecast:
+    post:
+      tags: [forecast]
+      summary: Read-only forecast through the optional Python sidecar, or TypeScript
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sku, avgDailySales7d, leadTimeDays]
+              properties:
+                sku: { type: string }
+                avgDailySales7d: { type: number }
+                avgDailySales30d: { type: number }
+                onHand: { type: number }
+                onOrder: { type: number }
+                leadTimeDays: { type: integer }
+                promotionLift: { type: number }
+                history:
+                  type: array
+                  items:
+                    type: object
+                    required: [date, unitsSold]
+                    properties:
+                      sku: { type: string }
+                      date: { type: string }
+                      unitsSold: { type: number }
+                      promotionFlag: { type: boolean }
+      responses:
+        '200':
+          description: Forecast plus the engine that answered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, forecast]
+                properties:
+                  source: { type: string, enum: [python, typescript] }
+                  fallbackReason: { type: string }
+                  forecast:
+                    type: object
+                    additionalProperties: true
+
   /api/settings:
     get:
       tags: [settings]
@@ -420,6 +464,21 @@ paths:
                 items:
                   type: object
                   additionalProperties: true
+
+  /api/procurement/memory/reset:
+    post:
+      tags: [procurement]
+      summary: Clear learned supplier biases, keeping the header row
+      responses:
+        '200':
+          description: Number of cleared rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cleared]
+                properties:
+                  cleared: { type: integer }
 
   /api/procurement/budget-check:
     post:
@@ -1027,10 +1086,12 @@ components:
 
     AnalyticsSummary:
       type: object
-      required: [spendEtb, savingsEtb, pendingApprovals, posSent, posConfirmed, posShortFilled, posDelivered, posFailed, bySupplier, byCategory, budgets, runs]
+      required: [spendEtb, savingsEtb, forecastAccuracyPct, forecastAccuracySamples, pendingApprovals, posSent, posConfirmed, posShortFilled, posDelivered, posFailed, bySupplier, byCategory, budgets, runs]
       properties:
         spendEtb: { type: number }
         savingsEtb: { type: number }
+        forecastAccuracyPct: { type: number }
+        forecastAccuracySamples: { type: integer }
         pendingApprovals: { type: integer }
         posSent: { type: integer }
         posConfirmed: { type: integer }

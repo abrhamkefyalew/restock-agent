@@ -182,13 +182,13 @@ export default function ProcurementPage() {
       )}
 
       {loading ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {[0, 1, 2, 3].map((key) => (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          {[0, 1, 2, 3, 4].map((key) => (
             <Skeleton key={key} className="h-28" />
           ))}
         </div>
       ) : summary ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <Stat
             label="Committed spend"
             value={etb(summary.spendEtb)}
@@ -199,6 +199,24 @@ export default function ProcurementPage() {
             value={etb(summary.savingsEtb)}
             tone="good"
             hint="Bounded split savings recorded by the engine"
+          />
+          <Stat
+            label="Forecast accuracy"
+            value={
+              summary.forecastAccuracySamples > 0
+                ? `${summary.forecastAccuracyPct}%`
+                : 'n/a'
+            }
+            tone={
+              summary.forecastAccuracySamples === 0
+                ? undefined
+                : summary.forecastAccuracyPct >= 80
+                  ? 'good'
+                  : summary.forecastAccuracyPct >= 60
+                    ? 'warn'
+                    : 'bad'
+            }
+            hint={`${summary.forecastAccuracySamples} SKU(s), 7-day backtest`}
           />
           <Stat
             label="Awaiting approval"
