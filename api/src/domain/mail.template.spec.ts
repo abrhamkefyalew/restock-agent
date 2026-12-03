@@ -1,4 +1,4 @@
-import { managerDigest } from './mail.template';
+import { addressesSupplier, managerDigest } from './mail.template';
 import { PurchaseOrder, Run } from './types';
 
 function order(overrides: Partial<PurchaseOrder> = {}): PurchaseOrder {
@@ -23,6 +23,26 @@ const run = {
   skusScanned: 18,
   skusAtRisk: 6,
 } as Run;
+
+describe('addressesSupplier', () => {
+  it('accepts copy that opens with the chosen supplier', () => {
+    expect(
+      addressesSupplier('Hello Merkato Dairy Supply,\n\nPlease supply...', 'Merkato Dairy Supply'),
+    ).toBe(true);
+  });
+
+  it('rejects copy addressed to a different supplier', () => {
+    expect(
+      addressesSupplier('Hello Addis Beverage Partners,\n\nPlease supply...', 'Sheger Beverage Hub'),
+    ).toBe(false);
+  });
+
+  it('ignores leading blank lines and matching is case-insensitive', () => {
+    expect(
+      addressesSupplier('\n\nhello rift valley foods,\n\nPlease supply...', 'Rift Valley Foods'),
+    ).toBe(true);
+  });
+});
 
 describe('managerDigest', () => {
   it('summarises the drafts and states that nothing was sent', () => {

@@ -5,7 +5,11 @@ import { planSku, PlanSettings, SkuPlan } from '../domain/decision.engine';
 import { expectedShortfall } from '../domain/forecast.engine';
 import { priorityFor } from '../domain/guardrails';
 import { addDays, dateOnly, newRunId } from '../domain/ids';
-import { fallbackEmail, managerDigest } from '../domain/mail.template';
+import {
+  addressesSupplier,
+  fallbackEmail,
+  managerDigest,
+} from '../domain/mail.template';
 import {
   AgentDecision,
   BudgetAllocationLine,
@@ -337,8 +341,13 @@ export class AgentService {
             allocation.quantity,
             expectedDelivery,
           );
+          // Model copy is used only when it names the supplier that was actually
+          // chosen. A stale or invented greeting falls back to the deterministic
+          // template, so a draft can never be addressed to the wrong supplier.
           const modelBodyIsSafe =
-            !/\d/.test(decision.emailBody) && allocations.length === 1;
+            !/\d/.test(decision.emailBody) &&
+            allocations.length === 1 &&
+            addressesSupplier(decision.emailBody, allocation.supplierName);
           const emailBody = modelBodyIsSafe
             ? `${decision.emailBody}\n\nOrder details: ${allocation.quantity} x ${item.name} (${item.sku}) from ${allocation.supplierName}. Unit landed cost ${allocation.landedCostEtb} ETB. Requested delivery: ${expectedDelivery}.`
             : template.body;

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Icon } from '@/components/Icon';
 import { ForecastCheck } from '@/components/ForecastCheck';
 import {
@@ -186,6 +187,22 @@ export default function SettingsPage() {
           </ol>
         </Card>
       </div>
+
+      <Card className="mt-3">
+        <SectionHeader title="Demo tools" subtitle="Local build only" />
+        <div className="flex flex-col gap-2 p-5 text-[12px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            Supplier confirmation and a data reset, without a terminal. Hidden from the
+            main navigation and never used in the product workflow.
+          </p>
+          <Link
+            href="/demo-tools"
+            className="shrink-0 rounded-lg border border-line bg-white px-4 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Open demo tools
+          </Link>
+        </div>
+      </Card>
     </>
   );
 }

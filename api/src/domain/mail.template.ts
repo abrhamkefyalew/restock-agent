@@ -29,6 +29,20 @@ export function fallbackEmail(
 }
 
 /**
+ * True only when the model-written copy opens by naming the supplier that was
+ * actually chosen. Models occasionally reuse a supplier name from the SKU's
+ * history, so this is the gate that decides whether model copy is safe to send.
+ */
+export function addressesSupplier(body: string, supplierName: string): boolean {
+  const firstLine =
+    body
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? '';
+  return firstLine.toLowerCase().includes(supplierName.trim().toLowerCase());
+}
+
+/**
  * One digest per scan to the store manager. It summarises what the agent
  * drafted and states plainly that nothing was sent. It is not a supplier email
  * and it never carries credentials or supplier contacts.

@@ -18,6 +18,7 @@ function sleep(ms: number): Promise<void> {
 
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
+  const [dataPath, setDataPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(path));
   const [version, setVersion] = useState(0);
@@ -27,6 +28,7 @@ export function useApi<T>(path: string | null) {
   useEffect(() => {
     if (!path) {
       setData(null);
+      setDataPath(null);
       setError(null);
       setLoading(false);
       return;
@@ -42,6 +44,7 @@ export function useApi<T>(path: string | null) {
           const result = await api.get<T>(path as string);
           if (cancelled) return;
           setData(result);
+          setDataPath(path);
           setError(null);
           setLoading(false);
           return;
@@ -65,5 +68,9 @@ export function useApi<T>(path: string | null) {
     };
   }, [path, version]);
 
-  return { data, error, loading, reload };
+  // Never show data from a different path while the next response is in flight.
+  const current = dataPath === path ? data : null;
+  const isLoading = loading || (path !== null && dataPath !== path);
+
+  return { data: current, error, loading: isLoading, reload };
 }

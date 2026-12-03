@@ -195,28 +195,32 @@ Open `api/src/domain/decision.engine.ts` and `api/src/domain/trace.ts`.
 > The trace is built from the same numbers the plan used, so the explanation
 > cannot drift from the decision."
 
-## 6:30 - Supplier confirmation webhook
+## 6:30 - Supplier confirmation, click-only
 
-Show a sent order id from **Purchase orders**. Run in the terminal:
+1. Open **Settings**, scroll to **Demo tools**, click **Open demo tools**.
+2. Choose the sent order, keep a quantity below the ordered quantity, and click
+   **Send supplier confirmation**.
+3. Read the result box, then show the order on **Purchase orders** and the short
+   fill on **Control tower**.
 
-```bash
-node scripts/send-confirmation.cjs PO-20261203-0001 SUP-01 60 "only 60 available"
-```
-
-> "The supplier portal signs the raw body with HMAC-SHA256 over the timestamp and
-> the body. The API verifies the signature with a timing-safe compare, rejects a
+> "This page is a stand-in for the supplier portal. It signs the raw body with
+> HMAC-SHA256 over the timestamp and the body, then calls the same public
+> webhook. The API verifies the signature with a timing-safe compare, rejects a
 > timestamp older than five minutes, and checks the state machine. A short fill
 > moves the order to partially_confirmed, stores the confirmed quantity and
 > flags the balance for a re-plan. A duplicate callback is a no-op."
 
-If the order was already confirmed, use a different sent order or reset the
-status in the Sheet before this section.
+If the page says demo tools are disabled, the fallback is the signed script:
+
+```bash
+node scripts/send-confirmation.cjs <poId> <supplierId> <confirmedQty> "only <confirmedQty> available"
+```
 
 ## 7:15 - Tests, contract and close
 
 Run `cd api && npm test` and show the summary.
 
-> "The domain layer has 105 tests: forecast, sourcing, budget, guardrails, the
+> "The domain layer has 113 tests: forecast, sourcing, budget, guardrails, the
 > decision pipeline, the scenario simulator, HMAC verification, the transition
 > map, analytics backtesting, manager digests and the learning loop."
 
@@ -243,14 +247,16 @@ Close on the control tower.
 
 ## Reset the demo state
 
-Only needed if a rehearsal sends or rejects more orders than planned.
+Click-only path:
 
-1. Run `node scripts/seed-sheet.cjs`. This recreates every tab from `./seed` and
-   returns the demo to a clean state.
-2. Start the API and web, then click **Run a scan** on the control tower.
-3. Approve one order from the review queue.
-4. Run the signed confirmation script against that sent order to show a short
-   fill.
+1. Open `http://localhost:3000/demo-tools`, click **Reset demo data**, then
+   **Confirm reset - this wipes data**.
+2. Wait for **Reset finished** (it can take 1 to 2 minutes).
+3. Click **Run agent** on the dashboard and approve one order if you need a sent
+   order.
+4. Send the confirmation from **Demo tools**.
+
+Terminal alternative: `node scripts/seed-sheet.cjs`, then rescan.
 
 Approval is idempotent and the confirmation webhook ignores duplicates, so a
 double click during rehearsal does not send twice.

@@ -10,9 +10,21 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { google } = require(
-  path.join(__dirname, '..', 'api', 'node_modules', 'googleapis'),
-);
+const { google } = (() => {
+  const candidates = [
+    path.join(__dirname, '..', 'api', 'node_modules', 'googleapis'),
+    path.join(__dirname, '..', 'node_modules', 'googleapis'),
+    'googleapis',
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch {
+      /* try the next location; Docker mounts this script at /app/scripts */
+    }
+  }
+  throw new Error('googleapis not found; run npm ci in api or the repo root');
+})();
 
 const ROOT = path.join(__dirname, '..');
 const SEED = path.join(ROOT, 'seed');

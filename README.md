@@ -322,11 +322,23 @@ cd api
 npm test
 ```
 
-105 unit tests cover the forecast engine, supplier hard filters and scoring,
+113 unit tests cover the forecast engine, supplier hard filters and scoring,
 bounded splits, the budget allocator, guardrail order, the full decision
 pipeline, the scenario simulator, HMAC verification and the webhook state
 machine, the learning loop, analytics (including forecast backtesting),
 manager digests and risk classification.
+
+A read-only pre-flight check for a running local stack. It never approves,
+rejects or sends anything, so it is safe to run between takes:
+
+```bash
+node scripts/smoke-check.cjs
+```
+
+It verifies the integrations, the catalogue, the draft invariants (one draft per
+SKU, quantity inside the PO ceiling, a stored decision trace, an email greeting
+that names the right supplier), run detail, the control-tower surfaces and the
+demo tools. Exit code 0 means the demo state is clean.
 
 ## Project structure
 

@@ -23,6 +23,12 @@ export class SheetsService implements OnModuleInit {
   private readonly serviceAccountEmail: string;
   private readonly tableCache = new Map<string, { at: number; table: Table }>();
   private readonly inFlight = new Map<string, Promise<Table>>();
+  /**
+   * Bumped on every write. A read that started before the write resolves with
+   * pre-write rows, so it must not repopulate the cache: otherwise the queue
+   * keeps showing an order for five seconds after it was approved.
+   */
+  private readonly generation = new Map<string, number>();
 
   constructor(private readonly config: ConfigService) {
     const keyFile = resolveCredentialFile(
@@ -63,6 +69,8 @@ export class SheetsService implements OnModuleInit {
     const pending = this.inFlight.get(tab);
     if (pending) return pending;
 
+    const generation = this.generation.get(tab) ?? 0;
+
     const request = this.client.spreadsheets.values
       .get({
         spreadsheetId: this.spreadsheetId,
@@ -85,11 +93,15 @@ export class SheetsService implements OnModuleInit {
                   ),
                 })),
               };
-        this.tableCache.set(tab, { at: Date.now(), table });
+        // A write may have landed while this read was in flight. Caching the
+        // pre-write rows would show a just-approved order in the queue again.
+        if ((this.generation.get(tab) ?? 0) === generation) {
+          this.tableCache.set(tab, { at: Date.now(), table });
+        }
         return table;
       })
       .finally(() => {
-        this.inFlight.delete(tab);
+        if (this.inFlight.get(tab) === request) this.inFlight.delete(tab);
       });
 
     this.inFlight.set(tab, request);
@@ -98,6 +110,8 @@ export class SheetsService implements OnModuleInit {
 
   private invalidate(tab: string): void {
     this.tableCache.delete(tab);
+    this.inFlight.delete(tab);
+    this.generation.set(tab, (this.generation.get(tab) ?? 0) + 1);
   }
 
   async appendRow(tab: string, values: string[]): Promise<number> {
@@ -109,6 +123,7 @@ export class SheetsService implements OnModuleInit {
       insertDataOption: 'INSERT_ROWS',
       requestBody: { values: [values] },
     });
+    this.invalidate(tab);
 
     const updatedRange = res.data.updates?.updatedRange ?? '';
     const match = updatedRange.match(/!A(\d+)/);
@@ -126,6 +141,7 @@ export class SheetsService implements OnModuleInit {
       insertDataOption: 'INSERT_ROWS',
       requestBody: { values: rows },
     });
+    this.invalidate(tab);
   }
 
   async updateRow(tab: string, rowNumber: number, values: string[]): Promise<void> {
@@ -136,6 +152,7 @@ export class SheetsService implements OnModuleInit {
       valueInputOption: 'RAW',
       requestBody: { values: [values] },
     });
+    this.invalidate(tab);
   }
 
   async updateCell(
@@ -152,6 +169,7 @@ export class SheetsService implements OnModuleInit {
       valueInputOption: 'RAW',
       requestBody: { values: [[value]] },
     });
+    this.invalidate(tab);
   }
 
   /**
@@ -166,6 +184,7 @@ export class SheetsService implements OnModuleInit {
       spreadsheetId: this.spreadsheetId,
       range: `${tab}!A${fromRow}:ZZ`,
     });
+    this.invalidate(tab);
     return removed;
   }
 }

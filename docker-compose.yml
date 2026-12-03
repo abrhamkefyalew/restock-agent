@@ -6,6 +6,8 @@ services:
       - .env
     environment:
       PORT: 4000
+      # Local demo helpers, no terminal needed on camera. Set false to disable.
+      DEMO_TOOLS: ${DEMO_TOOLS:-true}
       # Optional Python forecast sidecar. Empty means use the TypeScript engine.
       FORECAST_SIDECAR_URL: ${FORECAST_SIDECAR_URL:-}
     ports:
@@ -13,6 +15,9 @@ services:
     volumes:
       # The service account key is never baked into the image.
       - ./secrets:/app/secrets:ro
+      # Demo tools run the same reset script and read the same seed rows.
+      - ./scripts:/app/scripts:ro
+      - ./seed:/app/seed:ro
     restart: unless-stopped
 
   web:

@@ -41,11 +41,22 @@ export class GeminiService {
     const models = [this.settings.primaryModel, this.settings.fallbackModel];
     const attempts: string[] = [];
     const errors: string[] = [];
+    const startedAt = Date.now();
 
     for (const model of models) {
       for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const remaining = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+        if (remaining < 1_000) {
+          errors.push(`${model}: skipped, total budget exhausted`);
+          break;
+        }
         try {
-          const result = await this.call(model, apiKey, prompt);
+          const result = await this.call(
+            model,
+            apiKey,
+            prompt,
+            Math.min(CALL_TIMEOUT_MS, remaining),
+          );
           attempts.push(`${model} ok`);
           return {
             decisions: parseDecisions(result.text, items),
@@ -61,6 +72,7 @@ export class GeminiService {
           this.logger.warn(`gemini ${model} attempt ${attempt} failed: ${message}`);
 
           if (!retryable || attempt === 2) break;
+          if (Date.now() - startedAt + 800 >= TOTAL_BUDGET_MS) break;
           await sleep(800);
         }
       }
@@ -73,13 +85,14 @@ export class GeminiService {
     model: string,
     apiKey: string,
     prompt: string,
+    timeoutMs: number,
   ): Promise<{ text: string; usage: GeminiUsage }> {
     const url = `${ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
         systemInstruction: {
           parts: [{ text: SYSTEM_PROMPT }],
@@ -239,3 +252,7 @@ function parseDecisions(
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One call can take 20s; the whole Gemini phase never exceeds this. */
+const CALL_TIMEOUT_MS = 20_000;
+const TOTAL_BUDGET_MS = 45_000;
