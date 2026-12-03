@@ -81,4 +81,5 @@ export const adminApi = {
     }),
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  remove: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };

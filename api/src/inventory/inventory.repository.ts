@@ -25,6 +25,9 @@ export class InventoryRepository {
     const table = await this.sheets.readTable(TAB.inventory);
     return toObjects(table)
       .filter((row) => str(row.sku) !== '')
+      // An archived product is a soft delete: the row stays for history and the
+      // audit trail, but the scan must not draft orders for it.
+      .filter((row) => str(row.status).toLowerCase() !== 'archived')
       .map((row) => ({
         sku: str(row.sku),
         name: str(row.name),

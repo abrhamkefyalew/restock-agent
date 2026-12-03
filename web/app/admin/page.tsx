@@ -256,13 +256,21 @@ export default function AdminPage() {
         title="Access and audit"
         description="Who can use the control tower, and what they did. Every write in this area is recorded."
         actions={
-          <button
-            onClick={signOut}
-            disabled={busy}
-            className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-[12px] font-semibold text-slate-600 transition hover:border-slate-300 disabled:opacity-60"
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href="/admin/catalog"
+              className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-[12px] font-semibold text-slate-600 transition hover:border-slate-300"
+            >
+              Master data
+            </a>
+            <button
+              onClick={signOut}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-[12px] font-semibold text-slate-600 transition hover:border-slate-300 disabled:opacity-60"
+            >
+              Sign out
+            </button>
+          </div>
         }
       />
 

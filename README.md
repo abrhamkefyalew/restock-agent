@@ -322,13 +322,13 @@ cd api
 npm test
 ```
 
-126 unit tests cover the forecast engine, supplier hard filters and scoring,
+140 unit tests cover the forecast engine, supplier hard filters and scoring,
 bounded splits, the budget allocator, guardrail order, the full decision
 pipeline, the scenario simulator, HMAC verification and the webhook state
 machine, the learning loop, analytics (including forecast backtesting),
 manager digests, risk classification, the Sheets read retry, cache
-invalidation after a demo reset, and admin sessions, roles, soft delete and
-CSRF checks.
+invalidation after a demo reset, admin sessions, roles, soft delete and CSRF
+checks, and the master-data whitelist, ranges, references and soft deletes.
 
 A read-only pre-flight check for a running local stack. It never approves,
 rejects or sends anything, so it is safe to run between takes:
@@ -421,11 +421,49 @@ How it is protected:
   password.
 - **The last active admin cannot be demoted or disabled.**
 
-What it deliberately does not do: there is no compose-an-email screen, no
-purchase-order editor, and no product/supplier CRUD yet. Those are the next
-branch. The purchase order remains agent-drafted, and the quantity stays owned
-by the guardrails, because a free-text quantity would let a user bypass the
-ceiling and the cover cap.
+What it deliberately does not do: there is no compose-an-email screen and no
+purchase-order editor. The purchase order stays agent-drafted, and the quantity
+stays owned by the guardrails, because a free-text quantity would let a user
+bypass the ceiling and the cover cap.
+
+## Master data (`/admin/catalog`)
+
+The four things a person legitimately has to change live behind one screen:
+products, suppliers, supplier quotes and budgets. It is one page driven by a
+schema, so a field that is not declared cannot be written at all.
+
+| Entity | Create | Edit | Delete |
+|---|---|---|---|
+| Products | yes | stock, cost, price, lead time, supplier | soft: `status = archived` |
+| Suppliers | yes, id auto (`SUP-11`) | contact, terms, MOQ, active | soft: `active = false` |
+| Quotes | yes, id auto (`Q-0045`) | cost, freight, lead time, capacity, validity | soft: expires the quote |
+| Budgets | yes | amount, alert threshold, owner | none, by design |
+
+Every write is validated server-side before it reaches the Sheet:
+
+- **Whitelist.** A field the engines own - `status`, `gross_margin_pct`,
+  `on_time_rate`, `rating`, `landed_cost_etb`, `avg_daily_sales_*`, `on_order` -
+  is rejected with a 400, not silently dropped. Derived values are recomputed
+  from the writable ones (`gross_margin_pct`, `landed_cost_etb`).
+- **Types and ranges.** Whole numbers stay whole, money has at most two
+  decimals, percentages stay 1-100, dates and `YYYY-MM` periods are checked, and
+  every number has a floor and a ceiling.
+- **References.** A product must point at a supplier that exists, and a quote at
+  a real supplier and a real SKU. A dangling id is refused.
+- **Identity is immutable.** `sku`, `supplier_id`, `quote_id`, and a budget's
+  `category` + `period` cannot be rewritten after creation.
+- **Soft delete only.** Nothing is removed. An archived product drops out of the
+  scan (`listInventory` filters it), an inactive supplier is skipped by sourcing,
+  and an expired quote is already excluded by the sourcing engine. Every one of
+  those states is reversible from the same screen.
+- **Audit.** Each change appends a row to the Sheet's `activity_log` with the
+  admin's email and a before/after summary, so the trail sits next to the
+  procurement events it explains.
+
+Two deliberate refusals. A budget has no delete, because deleting a cap would
+silently remove a guardrail; set the amount to zero instead, which blocks new
+orders and keeps the period's history. And a purchase order is not editable
+here at all, for the reason above.
 
 Local caveat: the cookie is `Secure=false` because the demo runs on
 `http://localhost`. That must flip behind HTTPS before any public deployment.
@@ -450,6 +488,8 @@ api/
     activity/        append-only audit log
     cron/            bearer-guarded scheduled entry point
     admin/           SQLite accounts, sessions, roles and audit
+    catalog/         validated master-data writes: products, suppliers,
+                     quotes and budgets
   openapi.yaml       contract used to generate web types
 web/
   app/               dashboard, control tower, review, orders, simulator,
