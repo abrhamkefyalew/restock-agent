@@ -373,6 +373,16 @@ $env:FORECAST_SIDECAR_URL="http://forecast:8001"
 docker compose --profile forecast up -d --build
 ```
 
+- One command to prove it works and return to the safe default:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\test-forecast.ps1
+```
+
+  The script starts the sidecar, waits for both services, sends one forecast
+  request, prints which engine answered, then stops the sidecar again. Add
+  `-KeepOn` to leave it running, or `-RestoreOnly` to turn it off.
+
 Tests: `cd forecast-service; python -m unittest discover -s tests`.
 
 ## Known limitations
