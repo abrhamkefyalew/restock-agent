@@ -6,11 +6,22 @@ services:
       - .env
     environment:
       PORT: 4000
+      # Local demo helpers, no terminal needed on camera. Set false to disable.
+      DEMO_TOOLS: ${DEMO_TOOLS:-true}
+      # Optional Python forecast sidecar. Empty means use the TypeScript engine.
+      FORECAST_SIDECAR_URL: ${FORECAST_SIDECAR_URL:-}
+      # Identity and audit database. A file on a named volume, not a service.
+      ADMIN_DB_PATH: /app/data/admin.db
     ports:
       - "4000:4000"
     volumes:
       # The service account key is never baked into the image.
       - ./secrets:/app/secrets:ro
+      # Demo tools run the same reset script and read the same seed rows.
+      - ./scripts:/app/scripts:ro
+      - ./seed:/app/seed:ro
+      # Accounts and sessions survive a rebuild. `docker compose down -v` wipes them.
+      - admin_data:/app/data
     restart: unless-stopped
 
   web:
@@ -25,3 +36,21 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+
+  # Optional, read-only forecast service. Start it with:
+  #   docker compose --profile forecast up -d
+  # and set FORECAST_SIDECAR_URL=http://forecast:8001.
+  forecast:
+    build:
+      context: ./forecast-service
+    environment:
+      PORT: 8001
+    ports:
+      - "8001:8001"
+    profiles: ["forecast"]
+    restart: unless-stopped
+
+volumes:
+  # Accounts, sessions and the audit trail. Kept off a Windows bind mount on
+  # purpose: SQLite locking on a shared Windows folder is unreliable.
+  admin_data:

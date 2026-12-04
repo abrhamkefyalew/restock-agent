@@ -4,12 +4,14 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
 
   app.setGlobalPrefix('api');
   app.enableCors({
     origin: (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(','),
-    credentials: false,
+    // The admin session is an HttpOnly cookie, so the browser must be allowed
+    // to send credentials on the cross-port localhost origin.
+    credentials: true,
   });
   app.useGlobalPipes(
     new ValidationPipe({

@@ -1,6 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { Icon } from '@/components/Icon';
+import { ForecastCheck } from '@/components/ForecastCheck';
 import {
   Card,
   ErrorState,
@@ -131,19 +133,28 @@ export default function SettingsPage() {
         </Card>
       </div>
 
+      <div className="mt-3">
+        <ForecastCheck configured={Boolean(health.data?.config.forecast)} />
+      </div>
+
       <div className="mt-3 grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <SectionHeader
             title="Scheduled scan"
-            subtitle="GitHub Actions calls the API at 03:00 UTC daily"
+            subtitle="Optional external scheduler, not required locally"
           />
           <div className="space-y-3 p-5">
             <div className="rounded-xl bg-[#0b1220] p-4 font-mono text-[11px] leading-relaxed text-slate-300">
-              <p className="text-slate-500"># .github/workflows/cron.yml</p>
+              <p className="text-slate-500"># any scheduler, e.g. GitHub Actions</p>
               <p>schedule: "0 3 * * *"</p>
               <p>POST /api/cron/stock-check</p>
               <p>Authorization: Bearer $CRON_SECRET</p>
             </div>
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              The local build is fully functional without this. Trigger a scan from
+              the dashboard, or call the endpoint manually with the cron secret.
+              Automatic tests also run locally, so GitHub is not required.
+            </p>
             <p className="text-[11px] leading-relaxed text-slate-500">
               The scheduled path behaves exactly like a manual scan: deterministic risk
               engine, Gemini planning, guardrails, and drafts with{' '}
@@ -176,6 +187,38 @@ export default function SettingsPage() {
           </ol>
         </Card>
       </div>
+
+      <Card className="mt-3">
+        <SectionHeader title="Demo tools" subtitle="Local build only" />
+        <div className="flex flex-col gap-2 p-5 text-[12px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            Supplier confirmation and a data reset, without a terminal. Hidden from the
+            main navigation and never used in the product workflow.
+          </p>
+          <Link
+            href="/demo-tools"
+            className="shrink-0 rounded-lg border border-line bg-white px-4 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Open demo tools
+          </Link>
+        </div>
+      </Card>
+
+      <Card className="mt-3">
+        <SectionHeader title="Admin" subtitle="Accounts, roles and audit" />
+        <div className="flex flex-col gap-2 p-5 text-[12px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            Sign in to manage who can use the control tower. Accounts and sessions
+            live in a local SQLite database, outside the Google Sheet.
+          </p>
+          <Link
+            href="/admin"
+            className="shrink-0 rounded-lg border border-line bg-white px-4 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Open admin
+          </Link>
+        </div>
+      </Card>
     </>
   );
 }

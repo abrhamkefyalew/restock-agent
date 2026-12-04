@@ -14,6 +14,7 @@ export class HealthController {
         calendar: Boolean(process.env.GOOGLE_CALENDAR_ID),
         email: process.env.EMAIL_PROVIDER ?? 'resend',
         resend: Boolean(process.env.RESEND_API_KEY),
+        forecast: Boolean(process.env.FORECAST_SIDECAR_URL),
       },
     };
   }

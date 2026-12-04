@@ -1,0 +1,5 @@
+category,period,budget_etb,alert_threshold_pct,owner
+Pantry,2026-12,180000,85,Store Manager
+Home care,2026-12,60000,80,Store Manager
+Beverage,2026-12,45000,85,Store Manager
+Dairy,2026-12,35000,80,Store Manager

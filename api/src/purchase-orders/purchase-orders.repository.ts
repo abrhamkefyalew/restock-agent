@@ -3,6 +3,7 @@ import { dateOnly, newPoId } from '../domain/ids';
 import { num, str } from '../domain/parse';
 import {
   PurchaseOrder,
+  PurchaseOrderItem,
   PurchaseOrderStatus,
 } from '../domain/types';
 import { TAB } from '../inventory/inventory.repository';
@@ -93,6 +94,23 @@ export class PurchaseOrdersRepository {
     return created;
   }
 
+  /** Purchases lines for a supplier basket. */
+  async insertItems(items: PurchaseOrderItem[]): Promise<void> {
+    if (items.length === 0) return;
+    const table = await this.sheets.readTable(TAB.purchaseOrderItems);
+    const rows = items.map((item) => toValues(table.header, itemToRow(item)));
+    await this.sheets.appendRows(TAB.purchaseOrderItems, rows);
+  }
+
+  async itemsByPo(poId: string): Promise<PurchaseOrderItem[]> {
+    const table = await this.sheets.readTable(TAB.purchaseOrderItems);
+    return toObjects(table)
+      .filter(
+        (row) => str(row.po_id).toLowerCase() === poId.toLowerCase(),
+      )
+      .map(mapItem);
+  }
+
   async update(
     poId: string,
     patch: Partial<PurchaseOrder>,
@@ -139,6 +157,11 @@ function mapRow(row: Record<string, string>): PurchaseOrder {
     idempotencyKey: str(row.idempotency_key),
     emailSubject: str(row.email_subject),
     emailBody: str(row.email_body),
+    approvedBy: str(row.approved_by) || null,
+    calendarEventId: str(row.calendar_event_id) || null,
+    providerMessageId: str(row.provider_message_id) || null,
+    confirmedQty: str(row.confirmed_qty) === '' ? null : num(row.confirmed_qty),
+    decisionTrace: str(row.decision_trace) || undefined,
   };
 }
 
@@ -163,6 +186,39 @@ function poToRow(po: PurchaseOrder): Record<string, string> {
     idempotency_key: po.idempotencyKey,
     email_subject: po.emailSubject,
     email_body: po.emailBody,
+    approved_by: po.approvedBy ?? '',
+    calendar_event_id: po.calendarEventId ?? '',
+    provider_message_id: po.providerMessageId ?? '',
+    confirmed_qty: po.confirmedQty === null || po.confirmedQty === undefined ? '' : String(po.confirmedQty),
+    decision_trace: po.decisionTrace ?? '',
+  };
+}
+
+function mapItem(row: Record<string, string>): PurchaseOrderItem {
+  return {
+    itemId: str(row.item_id),
+    poId: str(row.po_id),
+    sku: str(row.sku),
+    skuName: str(row.sku_name),
+    quantity: num(row.qty),
+    unitCostEtb: num(row.unit_cost_etb),
+    lineTotalEtb: num(row.line_total_etb),
+    rationale: str(row.rationale),
+    riskIfDelayed: str(row.risk_if_delayed),
+  };
+}
+
+function itemToRow(item: PurchaseOrderItem): Record<string, string> {
+  return {
+    item_id: item.itemId,
+    po_id: item.poId,
+    sku: item.sku,
+    sku_name: item.skuName,
+    qty: String(item.quantity),
+    unit_cost_etb: String(item.unitCostEtb),
+    line_total_etb: String(item.lineTotalEtb),
+    rationale: item.rationale,
+    risk_if_delayed: item.riskIfDelayed,
   };
 }
 

@@ -1,1 +1,1 @@
-run_id,started_at,finished_at,trigger,skus_scanned,skus_at_risk,pos_drafted,model,input_tokens,output_tokens,status,error
+run_id,started_at,finished_at,trigger,skus_scanned,skus_at_risk,pos_drafted,model,input_tokens,output_tokens,status,error,savings_etb,budget_used_etb,skus_flagged,duration_ms

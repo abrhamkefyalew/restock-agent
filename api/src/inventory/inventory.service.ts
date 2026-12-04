@@ -85,6 +85,18 @@ export class InventoryService {
     return found;
   }
 
+  /** Raw v2 rows for the planning engine, including optional fields. */
+  async rawAll(): Promise<InventoryRow[]> {
+    return this.repo.listInventory();
+  }
+
+  async rawBySku(sku: string): Promise<InventoryRow> {
+    const items = await this.repo.listInventory();
+    const found = items.find((i) => i.sku.toLowerCase() === sku.toLowerCase());
+    if (!found) throw new NotFoundException(`unknown SKU: ${sku}`);
+    return found;
+  }
+
   /** At-risk SKUs, most urgent first. Used by the agent run. */
   async atRisk(): Promise<InventoryItemView[]> {
     const items = await this.joined();

@@ -3,9 +3,9 @@ import { Shell } from '@/components/Shell';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Restock Agent - Inventory operations',
+  title: 'StockPilot - Inventory operations',
   description:
-    'AI restock agent for e-commerce inventory: risk scan, purchase order drafts, human approval, supplier email.',
+    'StockPilot is an AI procurement control tower for e-commerce inventory: risk scan, purchase order drafts, human approval, supplier email.',
 };
 
 export default function RootLayout({

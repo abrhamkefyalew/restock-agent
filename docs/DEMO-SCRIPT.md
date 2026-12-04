@@ -1,226 +1,275 @@
 # Demo video script
 
-Target length: 6 to 8 minutes. Record at 1440p or 1080p, browser zoom 100%.
+Target length: 8 to 9 minutes. Record at 1440p or 1080p, browser zoom 100%.
 
 ## Before recording
 
-1. Start the API from its build: `cd api && npm run start`
+1. Seed the Sheet from the repo so the numbers match this script:
+   `node scripts/seed-sheet.cjs`
+2. Start the API from its build: `cd api && npm run start`.
    (`npm run start:dev` also works, but the first request is slower.)
-2. Start the web from its build: `cd web && npm run start`
-   (`npm run dev` also works; the production build avoids the first-compile pause.)
-3. Open `http://localhost:3000` and check the dashboard loads.
-4. Close every tab that shows `.env`, API keys, the service account JSON, or the
+3. Start the web from its build: `cd web && npm run start`.
+4. Open `http://localhost:3000` and check the dashboard loads.
+5. Close every tab that shows `.env`, API keys, the service account JSON, or the
    terminal history. Never show a secret on camera.
-5. Have a second tab open at `http://localhost:3000/review`.
-6. Have VS Code open at the repo root with these files ready:
-   - `api/src/domain/risk.engine.ts`
-   - `api/src/domain/guardrails.ts`
+6. Put `SUPPLIER_WEBHOOK_SECRET` in `.env` (any long random string). The webhook
+   demo will not work without it.
+7. Have these tabs ready:
+   - `http://localhost:3000/procurement` (control tower)
+   - `http://localhost:3000/review` (review queue)
+   - `http://localhost:3000/simulator` (scenario simulator)
+8. Have VS Code open at the repo root with these files ready:
+   - `api/src/domain/forecast.engine.ts`
+   - `api/src/domain/sourcing.engine.ts`
+   - `api/src/domain/budget.engine.ts`
+   - `api/src/domain/decision.engine.ts`
+   - `api/src/domain/trace.ts`
+   - `api/src/domain/webhook.ts`
+   - `api/src/domain/learning.ts`
    - `api/src/agent/agent.service.ts`
-   - `api/src/gemini/gemini.service.ts`
-   - `api/src/purchase-orders/purchase-orders.service.ts`
    - `web/app/review/page.tsx`
    - `api/openapi.yaml`
-7. Confirm the demo state: 11 purchase orders total - 8 pending, 2 sent, 1
-   rejected - and 1 recorded run. The dashboard should show 8 critical and 3 at
-   risk. If the counts are different, see "Reset the demo state" at the end.
 
 ### Live scan caveat
 
 The primary model (`gemini-3.8-flash`) is currently returning 503 high-demand,
 so a live scan spends about 20 seconds on retries before the fallback model
-completes. It also creates 11 new drafts, which doubles the queue. Pick one:
+completes. It also adds drafts, which changes the queue.
 
-- **Recommended:** skip the live scan and use the existing run detail as the
-  scan evidence. The recording stays tight and the queue stays clean.
+- **Recommended:** run the scan once before recording, keep that run as the
+  evidence, and do not run another scan mid-recording.
 - **Alternative:** run the live scan at the very end, after the approval demo,
-  and stop recording while it finishes. Do not run it before approving.
+  and stop recording while it finishes.
 
-## 0:00 - What the problem is
+## 0:00 - The problem and the thesis
 
 Show the dashboard.
 
-> "This is Restock Agent. It solves the restock problem for an e-commerce
-> warehouse: deciding which SKUs will stock out before the next delivery, how much
-> to order, and getting the purchase order to the supplier without a human
-> rebuilding the same spreadsheet every morning."
+> "This is StockPilot, a procurement decision system for an e-commerce warehouse.
+> The old problem was not just how much to order. It was how much, from whom, at
+> what landed cost and risk, and when to escalate."
 
 Point at the four metrics and the priority queue.
 
-> "The catalogue is in Google Sheets. Eight SKUs are critical, three are inside
-> the safety window. The queue is sorted by days of cover, not by revenue."
+> "The deterministic code decides whether a SKU needs attention. The model adds
+> narrative and email copy, but never the quantity, the supplier, or the budget.
+> That keeps the AI out of the part where a hallucination would be expensive."
 
-## 0:35 - Why this role, why this design
+## 0:45 - Control tower
 
-> "I chose the E-Commerce Inventory and Supplier Restock Specialist role because
-> the work is repetitive, high stakes and easy to measure. The design has one
-> principle: the deterministic code decides whether a SKU needs attention. The
-> model only decides how much and why. That keeps the AI out of the part where a
-> hallucination would be expensive."
+Open `/procurement`.
 
-## 1:00 - The scan (live or recorded)
+> "This is the procurement control tower. Committed spend, savings against the
+> single-supplier plan, pending approvals and short fills are on one row."
 
-Open **Agent runs** and the latest run, `RUN-20261202-204347`.
+Point at **Category budgets**.
 
-> "This is one real scan. It read all 18 SKUs, flagged 11 at risk, and drafted 11
-> purchase orders in 23 seconds using the fallback model. The run record stores
-> the trigger, model, token counts, duration and every order it produced."
+> "Each category has a hard budget. Critical lines are protected first. A line
+> that does not fit is reduced to its safe-stock floor, deferred, or flagged for
+> a written override. It is never silently overspent."
 
-If you chose the live scan, click **Run agent** here instead, and explain while
-it runs:
+Point at **Escalations**, if the panel is visible.
 
-> "This calls the NestJS API. It reads the inventory and suppliers tabs, computes
-> days of cover, selects the at-risk SKUs, and sends only those to Gemini. The
-> primary model is rate-limited right now, so it retries and falls back."
+> "Four critical lines cannot be sourced before their projected stockout. The
+> system does not hide that or pretend an order solves it. It names the fastest
+> quote and how many days late it would arrive, so the manager can expedite,
+> accept a short stockout, or renegotiate."
 
-When the review queue opens:
+Point at **Supplier baskets**.
 
-> "The scan produced drafts. Nothing has been sent. Each draft is pending
-> approval."
+> "Pending lines are grouped by supplier. A manager can approve a whole basket,
+> after a confirmation step, and the app sends one email per line."
+> and each approval still goes through the same idempotent path as a single
+> click."
 
-Point at the numbers.
+Point at **Supplier scorecards** and **Learning loop**.
 
-> "This SKU has 2.6 days of cover against a 5 day lead time. The baseline was 329
-> units. The model proposed a quantity, and the spend ceiling clamped it to 312.
-> The rationale records both the model's reasoning and the guardrail change, so
-> the reviewer is not guessing why the number moved."
+> "Scorecards come from the order log: on-time delivery, fill rate and spend.
+> The learning loop turns repeated rejection reasons into a capped, expiring
+> supplier bias. Two objections are required, the adjustment is capped at 10%,
+> and it decays after 30 days. Memory can nudge a ranking; it cannot override a
+> hard filter."
 
-## 1:45 - Review and approve
+## 1:45 - The scan and the decision trace
 
-Select the first draft. Scroll through:
+Open **Agent runs** and the latest run.
 
-- rationale
-- expected delivery
-- supplier
-- email preview
-- test-mode redirect notice
+> "One scan read all 18 SKUs, flagged the at-risk set, and drafted orders. The
+> run record stores the trigger, model, tokens, duration, savings and budget
+> used."
 
-> "The email preview is generated from the stored draft, not from the browser. It
-> shows the intended supplier address and the real delivery address. During the
-> demo Resend's shared sender redirects mail to my own inbox, so I show that
-> explicitly rather than pretending otherwise."
+Open the review queue and select a draft.
 
-Click **Approve and send**. Point at the confirmation dialog.
+> "This is not one number with a paragraph attached. The draft carries its
+> decision trace: the forecast, the hard supplier filters, the scoring, the
+> guardrails, the category budget and the approval gate."
 
-> "Approval is idempotent. If I click twice, the API returns the existing sent
-> state instead of sending twice."
+Scroll the **Decision trace** panel.
 
-Confirm. Then:
+> "Demand is blended from the 7-day and 30-day averages, adjusted for weekday
+> pattern and a damped trend. Safety stock comes from the service level and the
+> residual volatility. Then the supplier comparison shows every quote that
+> passed or failed the hard filters, with the reason."
 
-> "That wrote four things: the order status, the activity log, the supplier email
-> through Resend, and a calendar event for the expected delivery date."
+Point at the supplier table.
 
-Open **Purchase orders**. Show the sent row, then open the order detail.
+> "A quote with missing freight is rejected, not treated as free freight. An
+> expired quote is rejected. A supplier that cannot arrive before the stockout
+> window is rejected. Only eligible quotes are scored on landed cost, lead time,
+> reliability and MOQ."
 
-> "The order now has approvedAt, sentAt, expectedDelivery and an idempotency key
-> of SKU plus run id."
+If the selected draft is part of a split:
 
-## 3:00 - Code walkthrough: domain rules
+> "This line is split across two suppliers because the saving cleared the 4%
+> threshold. The split is bounded to two suppliers and each line respects MOQ and
+> pack size."
 
-Switch to `api/src/domain/risk.engine.ts`.
+## 3:15 - Review and approve
 
-> "This is pure TypeScript, no framework, no API calls. Days of cover is on hand
-> divided by average daily sales. Critical is below the lead time. At risk is
-> below lead time plus safety stock. The baseline quantity targets lead time plus
-> safety plus a 14 day review window."
+Point at the **Guardrails** and **Category budget** sections of the trace.
 
-Switch to `api/src/domain/guardrails.ts`.
+> "Guardrails run in a fixed order: positive integer, MOQ, whole packs, maximum
+> cover, then the per-order ceiling. The budget allocator runs across the whole
+> category, so approving one line cannot starve a more critical one without
+> saying so."
 
-> "The guardrails run after the model. They enforce a positive integer, the
-> supplier MOQ, whole pack multiples, a maximum days of cover, and a spend
-> ceiling. If even the MOQ breaks the ceiling, the order is blocked instead of
-> written."
+Show the email preview.
 
-Switch to `api/package.json` test script or run `npm test` in the terminal. Show
-the 21 passing tests.
+> "The email preview is generated from the stored draft, not from the browser.
+> It shows the intended supplier address, the real delivery address, and the
+> test-mode redirect. During the demo Resend's shared sender delivers to my own
+> inbox, so I show that explicitly rather than pretending otherwise."
 
-## 4:00 - Code walkthrough: agent and model
+Click **Approve and send**, then confirm.
 
-Open `api/src/gemini/gemini.service.ts`.
+> "Approval is idempotent. A second click returns the existing sent state instead
+> of sending twice. That wrote four things: the order status, the activity log,
+> the supplier email, and a calendar event for the expected delivery."
 
-> "Gemini is called through raw fetch, not an SDK, so the payload is explicit and
-> there is no SDK version drift. The response is forced to JSON. Each model gets
-> two attempts on retryable errors, then the code moves to the fallback model. If
-> both fail, the agent continues with a deterministic plan, and the run record
-> says so."
+Open **Purchase orders** and show the sent row.
 
-Open `api/src/agent/agent.service.ts`.
+> "The order now has approvedAt, sentAt, expectedDelivery, and an idempotency key
+> of SKU, run and supplier."
 
-> "The orchestrator creates a run id, records the run in the runs tab, computes
-> the at-risk set, plans, applies guardrails, and inserts drafts. It holds a
-> single-run lock so two scans cannot overlap. It also reconciles email copy: the
-> final quantity and delivery date are appended by the system, and model copy
-> containing digits is discarded, so a clamped quantity cannot leave a stale
-> number in the email."
+## 4:30 - Scenario simulator
 
-## 5:15 - Code walkthrough: approval and side effects
+Open `/simulator`.
 
-Open `api/src/purchase-orders/purchase-orders.service.ts`.
+> "The simulator is the what-if surface. It re-runs the same forecast engine with
+> a demand multiplier, a supplier delay and a budget cap. It is read-only: it
+> cannot create or send a purchase order."
 
-> "Approve is the only path that sends. It checks the current status, writes
-> approved, sends through the mailer adapter, writes sent, then books the calendar
-> event. Calendar failure does not roll back a successful email. Every branch
-> writes to the activity log."
+Set demand to 1.4x and delay to 7 days, then run.
 
-Open `api/src/mailer/mailer.service.ts` briefly.
+> "Before ordering, the margin at risk under the scenario is this number. After
+> the recommended order, this much margin is protected. The lines are ranked by
+> exposure, and the plan is flagged if it exceeds the cap."
 
-> "Resend is the default adapter. SMTP is a fallback behind the same interface, so
-> swapping providers is an environment change, not a code change."
+Point at the note.
 
-## 6:00 - Frontend and contract
+> "An over-budget scenario is a request for an override, not an approved basket."
 
-Open `web/app/review/page.tsx`.
+## 5:30 - Code walkthrough: the decision
 
-> "The web app is a separate Next.js project. It is a control surface only: it
-> never talks to Google, Gemini or Resend. It calls the API."
+Open `api/src/domain/forecast.engine.ts`.
+
+> "Pure TypeScript. It blends 7-day and 30-day demand, learns weekday factors,
+> damps the trend, measures residual sigma, and computes safety stock, reorder
+> point, cover and stockout risk. The expected shortfall function is what the
+> budget allocator uses for margin at risk."
+
+Open `api/src/domain/sourcing.engine.ts`.
+
+> "Hard filters run before scoring. The score is a weighted normalisation, with a
+> bounded learning bias applied as a percentage on landed cost. The split logic
+> only splits when the saving clears 4% and never exceeds two suppliers."
+
+Open `api/src/domain/budget.engine.ts`.
+
+> "The budget allocator protects critical lines, ranks the rest by margin
+> protected per ETB, reduces before deferring, and returns requiresOverride when
+> the protected plan still exceeds the cap."
+
+Open `api/src/domain/decision.engine.ts` and `api/src/domain/trace.ts`.
+
+> "One deterministic pipeline per SKU: forecast, risk, source, guardrail, trace.
+> The trace is built from the same numbers the plan used, so the explanation
+> cannot drift from the decision."
+
+## 6:30 - Supplier confirmation, click-only
+
+**What this page is.** `http://localhost:3000/demo-tools` is a local stand-in for
+the supplier portal. It is hidden from the navigation, linked only from Settings,
+and disabled with `DEMO_TOOLS=false`. It has two actions: sign and send a real
+supplier confirmation, and reset the demo Sheet. It cannot draft, approve or
+edit a purchase order, so it does not bypass the human gate. If asked on camera:
+the supplier portal is simulated, the verification is not.
+
+1. Open **Settings**, scroll to **Demo tools**, click **Open demo tools**.
+2. Choose the sent order, keep a quantity below the ordered quantity, and click
+   **Send supplier confirmation**.
+3. Read the result box, then show the order on **Purchase orders** and the short
+   fill on **Control tower**.
+
+> "This page is a stand-in for the supplier portal. It signs the raw body with
+> HMAC-SHA256 over the timestamp and the body, then calls the same public
+> webhook. The API verifies the signature with a timing-safe compare, rejects a
+> timestamp older than five minutes, and checks the state machine. A short fill
+> moves the order to partially_confirmed, stores the confirmed quantity and
+> flags the balance for a re-plan. A duplicate callback is a no-op."
+
+If the page says demo tools are disabled, the fallback is the signed script:
+
+```bash
+node scripts/send-confirmation.cjs <poId> <supplierId> <confirmedQty> "only <confirmedQty> available"
+```
+
+## 7:15 - Tests, contract and close
+
+Run `cd api && npm test` and show the summary.
+
+> "The domain layer has 118 tests: forecast, sourcing, budget, guardrails, the
+> decision pipeline, the scenario simulator, HMAC verification, the transition
+> map, analytics backtesting, manager digests, the learning loop, the Sheets
+> read retry and cache invalidation after a reset."
 
 Open `api/openapi.yaml`.
 
-> "This is the contract. The web types are generated from it with
-> openapi-typescript, so a backend schema change breaks the frontend build instead
-> of failing silently at runtime."
+> "The contract is generated from this document. The web types are generated from
+> it, so a backend schema change breaks the frontend build instead of failing
+> silently at runtime."
 
-Show the **Agent runs** page and open the latest run.
+Close on the control tower.
 
-> "Every run is observable: model, tokens, duration, counts and the orders it
-> produced. This is what makes the agent debuggable rather than a black box."
-
-## 7:00 - Scheduler, deployment and close
-
-Open `.github/workflows/cron.yml`.
-
-> "GitHub Actions calls the cron endpoint at 03:00 UTC with a bearer secret. No
-> billing account and no always-on worker. The scheduled path creates drafts, not
-> sends, so the human gate is identical."
-
-Show `docker-compose.yml` or the README deploy section.
-
-> "The API and web are separate Docker targets and separate deployables: Render
-> for the API, Vercel for the web. The service account key is mounted at runtime,
-> never baked into the image."
-
-Close on the dashboard.
-
-> "The result is a working restock loop: detect, plan, clamp, review, send,
-> follow up, and audit. The AI is useful, the guardrails are explicit, and the
-> human keeps the final decision."
+> "The result is a closed procurement loop: detect, forecast, source, budget,
+> review, send, confirm, learn, and audit. The AI writes the narrative and the
+> email. The deterministic engines own the quantity, the supplier and the spend.
+> The human keeps the final decision."
 
 ## Optional cut-downs if over time
 
-- Skip the email preview scroll.
-- Skip `web/app/review/page.tsx`.
-- Skip the Docker section.
-- Keep the guardrail and approval sections. They are the differentiators.
+- Skip the code walkthrough of `trace.ts`.
+- Skip the webhook section.
+- Skip the supplier scorecards table.
+- Keep the decision trace, the budget explanation and the approval gate. They
+  are the differentiators.
 
 ## Reset the demo state
 
-Only needed if a rehearsal sends or rejects more orders than planned.
+This is the second use of the same page. Opening it once for the confirmation
+and once for a reset is normal: the confirmation consumes the sent order, so a
+retake starts by restoring the seed.
 
-1. In the Sheet, clear rows 2 and below in `purchase_orders`, `runs` and
-   `activity_log`. Keep the header row.
-2. In the UI, click **Run agent** once and wait for the review queue.
-3. Approve `PO-20261202-0001` and `PO-20261202-0002`.
-4. Reject `PO-20261202-0011` with a reason.
+Click-only path:
 
-The result is the 8 pending / 2 sent / 1 rejected state the script expects.
-Approval is idempotent, so a double click during rehearsal does not send twice.
+1. Open `http://localhost:3000/demo-tools`, click **Reset demo data**, then
+   **Confirm reset - this wipes data**.
+2. Wait for **Reset finished** (it can take 1 to 2 minutes).
+3. Click **Run agent** on the dashboard and approve one order if you need a sent
+   order.
+4. Send the confirmation from **Demo tools**.
 
+Terminal alternative: `node scripts/seed-sheet.cjs`, then rescan.
+
+Approval is idempotent and the confirmation webhook ignores duplicates, so a
+double click during rehearsal does not send twice.

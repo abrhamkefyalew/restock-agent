@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Restock Agent API
+  title: StockPilot API
   version: 1.0.0
   description: |
     Inventory and supplier restock agent. The API owns all logic, validation,
@@ -17,6 +17,7 @@ tags:
   - name: inventory
   - name: agent
   - name: purchase-orders
+  - name: procurement
   - name: cron
   - name: settings
 
@@ -305,6 +306,50 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/forecast:
+    post:
+      tags: [forecast]
+      summary: Read-only forecast through the optional Python sidecar, or TypeScript
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sku, avgDailySales7d, leadTimeDays]
+              properties:
+                sku: { type: string }
+                avgDailySales7d: { type: number }
+                avgDailySales30d: { type: number }
+                onHand: { type: number }
+                onOrder: { type: number }
+                leadTimeDays: { type: integer }
+                promotionLift: { type: number }
+                history:
+                  type: array
+                  items:
+                    type: object
+                    required: [date, unitsSold]
+                    properties:
+                      sku: { type: string }
+                      date: { type: string }
+                      unitsSold: { type: number }
+                      promotionFlag: { type: boolean }
+      responses:
+        '200':
+          description: Forecast plus the engine that answered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, forecast]
+                properties:
+                  source: { type: string, enum: [python, typescript] }
+                  fallbackReason: { type: string }
+                  forecast:
+                    type: object
+                    additionalProperties: true
+
   /api/settings:
     get:
       tags: [settings]
@@ -315,6 +360,305 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Settings' }
+
+  /api/procurement/skus/{sku}/plan:
+    get:
+      tags: [procurement]
+      summary: Deterministic plan for one SKU
+      description: |
+        Forecast, supplier candidates, bounded split, guardrails, category
+        budget and the full decision trace. Read-only; no email is sent.
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema: { type: string, example: SKU-1001 }
+      responses:
+        '200':
+          description: Plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SkuPlan' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/procurement/simulate:
+    post:
+      tags: [procurement]
+      summary: What-if scenario simulator
+      description: |
+        Re-runs the forecast engine with a demand multiplier, a supplier delay
+        and an optional budget cap. Never writes and never sends.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                demandMultiplier: { type: number, minimum: 0.1, maximum: 5, example: 1.4 }
+                leadTimeDelayDays: { type: integer, minimum: 0, maximum: 60 }
+                delayedSupplierId: { type: string }
+                budgetEtb: { type: number, minimum: 0 }
+                category: { type: string }
+      responses:
+        '200':
+          description: Scenario result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScenarioResult' }
+
+  /api/procurement/analytics:
+    get:
+      tags: [procurement]
+      summary: Spend, savings, supplier scorecards and budget utilisation
+      responses:
+        '200':
+          description: Analytics
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsSummary' }
+
+  /api/procurement/exceptions:
+    get:
+      tags: [procurement]
+      summary: At-risk lines no supplier can deliver before the projected stockout
+      responses:
+        '200':
+          description: Escalations
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SourcingException' }
+
+  /api/procurement/budgets:
+    get:
+      tags: [procurement]
+      summary: Category budgets
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema: { type: string, example: 2026-12 }
+      responses:
+        '200':
+          description: Budgets
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Budget' }
+
+  /api/procurement/memory:
+    get:
+      tags: [procurement]
+      summary: Active learning-loop memory
+      responses:
+        '200':
+          description: Memory rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+
+  /api/procurement/memory/reset:
+    post:
+      tags: [procurement]
+      summary: Clear learned supplier biases, keeping the header row
+      responses:
+        '200':
+          description: Number of cleared rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cleared]
+                properties:
+                  cleared: { type: integer }
+
+  /api/procurement/budget-check:
+    post:
+      tags: [procurement]
+      summary: Allocate a set of lines against a category budget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category, lines]
+              properties:
+                category: { type: string }
+                lines:
+                  type: array
+                  items:
+                    type: object
+                    required: [sku, unitCostEtb, requestedQty, minSafeQty, marginAtRiskEtb, critical]
+                    properties:
+                      sku: { type: string }
+                      unitCostEtb: { type: number }
+                      unitPriceEtb: { type: number }
+                      requestedQty: { type: integer }
+                      minSafeQty: { type: integer }
+                      marginAtRiskEtb: { type: number }
+                      critical: { type: boolean }
+                      tier: { type: string, enum: [critical, standard, slow] }
+      responses:
+        '200':
+          description: Allocation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  budget:
+                    oneOf:
+                      - $ref: '#/components/schemas/Budget'
+                      - type: 'null'
+                  allocation: { $ref: '#/components/schemas/BudgetAllocation' }
+
+  /api/procurement/supplier-baskets:
+    get:
+      tags: [procurement]
+      summary: Pending drafts grouped by supplier
+      responses:
+        '200':
+          description: Baskets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    supplierId: { type: string }
+                    supplierName: { type: string }
+                    totalEtb: { type: number }
+                    orders:
+                      type: array
+                      items: { $ref: '#/components/schemas/PurchaseOrder' }
+
+  /api/procurement/supplier-baskets/{supplierId}/approve:
+    post:
+      tags: [procurement]
+      summary: Approve every pending draft for one supplier
+      parameters:
+        - name: supplierId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Basket approval report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  supplierId: { type: string }
+                  approved: { type: integer }
+                  failed:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        poId: { type: string }
+                        reason: { type: string }
+                  orders:
+                    type: array
+                    items: { $ref: '#/components/schemas/PurchaseOrder' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/procurement/traces/{poId}:
+    get:
+      tags: [procurement]
+      summary: Decision trace stored with a purchase order
+      parameters:
+        - name: poId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Trace
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  poId: { type: string }
+                  rebuilt:
+                    type: boolean
+                    description: True when the stored trace was missing and had to be recomputed
+                  trace: { $ref: '#/components/schemas/DecisionTrace' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/procurement/supplier-confirmation:
+    post:
+      tags: [procurement]
+      summary: Signed supplier confirmation callback
+      description: |
+        HMAC-SHA256 over `<timestamp>.<raw body>`, hex encoded, sent as
+        `X-Supplier-Signature` with `X-Supplier-Timestamp` in Unix seconds. A
+        timestamp outside five minutes is rejected. Duplicate callbacks are a
+        no-op. A short fill moves the order to partially_confirmed and re-enters
+        the plan.
+      parameters:
+        - name: X-Supplier-Signature
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-Supplier-Timestamp
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [poId, supplierId, confirmedQty]
+              properties:
+                poId: { type: string }
+                supplierId: { type: string }
+                confirmedQty: { type: integer, minimum: 0 }
+                expectedDelivery: { type: string, format: date }
+                shortfallReason: { type: string, maxLength: 500 }
+      responses:
+        '201':
+          description: Applied or duplicate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  po: { $ref: '#/components/schemas/PurchaseOrder' }
+                  duplicate: { type: boolean }
+                  outcome:
+                    type: object
+                    properties:
+                      targetStatus: { type: string }
+                      shortfallQty: { type: number }
+                      note: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Illegal state transition
 
 components:
   securitySchemes:
@@ -395,7 +739,7 @@ components:
         totalEtb: { type: number }
         status:
           type: string
-          enum: [pending_approval, approved, rejected, sent, delivered, failed]
+          enum: [pending_approval, approved, rejected, sent, confirmed, partially_confirmed, delivered, failed]
         priority:
           type: string
           enum: [urgent, high, normal]
@@ -407,6 +751,15 @@ components:
         idempotencyKey: { type: string }
         emailSubject: { type: string }
         emailBody: { type: string }
+        approvedBy: { type: [string, 'null'] }
+        calendarEventId: { type: [string, 'null'] }
+        providerMessageId: { type: [string, 'null'] }
+        confirmedQty:
+          type: [number, 'null']
+          description: Quantity the supplier confirmed through the signed webhook
+        decisionTrace:
+          type: string
+          description: Serialised decision trace as stored in the sheet
 
     Run:
       type: object
@@ -424,6 +777,10 @@ components:
         outputTokens: { type: integer }
         status: { type: string, enum: [running, completed, failed] }
         error: { type: [string, 'null'] }
+        savingsEtb: { type: number }
+        budgetUsedEtb: { type: number }
+        skusFlagged: { type: integer }
+        durationMs: { type: integer }
 
     RunResult:
       type: object
@@ -455,3 +812,328 @@ components:
         mailToOverride:
           type: [string, 'null']
           description: When set, all supplier mail is redirected here
+
+    Forecast:
+      type: object
+      required: [sku, baseDailyDemand, dailyDemand, sigma, leadTimeDays, leadTimeDemand, safetyStock, reorderPoint, daysOfCover, stockoutRisk]
+      properties:
+        sku: { type: string }
+        baseDailyDemand: { type: number }
+        trendPerDay: { type: number }
+        weekdayFactor: { type: number }
+        dailyDemand: { type: number }
+        sigma: { type: number }
+        leadTimeDays: { type: integer }
+        leadTimeDemand: { type: number }
+        safetyStock: { type: number }
+        reorderPoint: { type: number }
+        daysOfCover: { type: number }
+        projectedStockout: { type: [string, 'null'], format: date }
+        stockoutRisk: { type: number, minimum: 0, maximum: 1 }
+        serviceLevelZ: { type: number }
+        confidenceBand:
+          type: object
+          properties:
+            low: { type: number }
+            high: { type: number }
+        inputs:
+          type: object
+          additionalProperties: true
+
+    SupplierQuote:
+      type: object
+      required: [quoteId, supplierId, sku, unitCostEtb, leadTimeDays, moq, packSize, availableQty, reliabilityScore, validUntil]
+      properties:
+        quoteId: { type: string }
+        supplierId: { type: string }
+        sku: { type: string }
+        unitCostEtb: { type: number }
+        freightPerUnitEtb:
+          type: [number, 'null']
+          description: Null means unknown, and the quote is rejected rather than treated as free freight
+        landedCostEtb: { type: number }
+        leadTimeDays: { type: integer }
+        moq: { type: integer }
+        packSize: { type: integer }
+        availableQty: { type: integer }
+        reliabilityScore: { type: number }
+        validUntil: { type: string, format: date }
+
+    SupplierCandidate:
+      type: object
+      additionalProperties: true
+      required: [supplierId, supplierName, landedCostEtb, leadTimeDays, reliability, score, eligible]
+      properties:
+        quote: { $ref: '#/components/schemas/SupplierQuote' }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        landedCostEtb: { type: number }
+        leadTimeDays: { type: integer }
+        reliability: { type: number }
+        moqPenalty: { type: number }
+        score: { type: number }
+        eligible: { type: boolean }
+        exclusionReason: { type: [string, 'null'] }
+        capacityInsufficient: { type: boolean }
+        reasons:
+          type: array
+          items: { type: string }
+
+    SourcingAllocation:
+      type: object
+      required: [supplierId, supplierName, quoteId, quantity, landedCostEtb, lineTotalEtb, score, leadTimeDays, isSplit]
+      properties:
+        supplierId: { type: string }
+        supplierName: { type: string }
+        quoteId: { type: string }
+        quantity: { type: integer }
+        landedCostEtb: { type: number }
+        lineTotalEtb: { type: number }
+        score: { type: number }
+        leadTimeDays: { type: integer }
+        isSplit: { type: boolean }
+
+    SourcingResult:
+      type: object
+      required: [sku, requiredQty, candidates, allocations, split, totalLandedCostEtb, savingVsSingleEtb, savingPct, notes]
+      properties:
+        sku: { type: string }
+        requiredQty: { type: integer }
+        candidates:
+          type: array
+          items: { $ref: '#/components/schemas/SupplierCandidate' }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/SourcingAllocation' }
+        split: { type: boolean }
+        totalLandedCostEtb: { type: number }
+        singleSupplierCostEtb: { type: [number, 'null'] }
+        savingVsSingleEtb: { type: number }
+        savingPct: { type: number }
+        notes:
+          type: array
+          items: { type: string }
+
+    Budget:
+      type: object
+      required: [category, period, budgetEtb, alertThresholdPct, owner]
+      properties:
+        category: { type: string }
+        period: { type: string, example: 2026-12 }
+        budgetEtb: { type: number }
+        alertThresholdPct: { type: number }
+        owner: { type: string }
+
+    BudgetAllocationLine:
+      type: object
+      required: [sku, category, requestedQty, allocatedQty, requestedEtb, allocatedEtb, status, reason, priority]
+      properties:
+        sku: { type: string }
+        category: { type: string }
+        requestedQty: { type: integer }
+        allocatedQty: { type: integer }
+        requestedEtb: { type: number }
+        allocatedEtb: { type: number }
+        status: { type: string, enum: [full, reduced, deferred, blocked] }
+        reason: { type: string }
+        priority: { type: integer }
+
+    BudgetAllocation:
+      type: object
+      required: [category, budgetEtb, requestedEtb, allocatedEtb, remainingEtb, utilisationPct, withinBudget, requiresOverride, lines, notes]
+      properties:
+        category: { type: string }
+        budgetEtb: { type: number }
+        requestedEtb: { type: number }
+        allocatedEtb: { type: number }
+        remainingEtb: { type: number }
+        utilisationPct: { type: number }
+        withinBudget: { type: boolean }
+        requiresOverride: { type: boolean }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetAllocationLine' }
+        notes:
+          type: array
+          items: { type: string }
+
+    DecisionTrace:
+      type: object
+      required: [traceId, sku, createdAt, candidates, allocations, memory, steps]
+      properties:
+        traceId: { type: string }
+        sku: { type: string }
+        createdAt: { type: string, format: date-time }
+        forecast:
+          oneOf:
+            - $ref: '#/components/schemas/Forecast'
+            - type: 'null'
+        candidates:
+          type: array
+          items: { $ref: '#/components/schemas/SupplierCandidate' }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/SourcingAllocation' }
+        guardrails:
+          type: [object, 'null']
+          additionalProperties: true
+        budget:
+          oneOf:
+            - $ref: '#/components/schemas/BudgetAllocationLine'
+            - type: 'null'
+        memory:
+          type: object
+          properties:
+            applied: { type: boolean }
+            detail: { type: [string, 'null'] }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [id, title, detail]
+            properties:
+              id: { type: string }
+              title: { type: string }
+              detail: { type: string }
+              metrics:
+                type: object
+                additionalProperties: true
+
+    SkuPlan:
+      type: object
+      required: [sku, name, category, forecast, risk, action, allocations, quantity, totalEtb, guardrailNotes, memoryApplied, trace]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        category: { type: string }
+        forecast: { $ref: '#/components/schemas/Forecast' }
+        risk: { type: string, enum: [critical, at_risk, healthy] }
+        action: { type: string, enum: [order, none, blocked] }
+        sourcing:
+          oneOf:
+            - $ref: '#/components/schemas/SourcingResult'
+            - type: 'null'
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/SourcingAllocation' }
+        quantity: { type: integer }
+        totalEtb: { type: number }
+        guardrailNotes:
+          type: array
+          items: { type: string }
+        memoryApplied: { type: boolean }
+        trace: { $ref: '#/components/schemas/DecisionTrace' }
+
+    ScenarioResult:
+      type: object
+      required: [demandMultiplier, leadTimeDelayDays, totals, lines, notes]
+      properties:
+        demandMultiplier: { type: number }
+        leadTimeDelayDays: { type: integer }
+        totals:
+          type: object
+          required: [baselineMarginAtRiskEtb, scenarioMarginAtRiskEtb, recommendedSpendEtb, marginProtectedEtb, withinBudget]
+          properties:
+            baselineMarginAtRiskEtb: { type: number }
+            scenarioMarginAtRiskEtb: { type: number }
+            recommendedSpendEtb: { type: number }
+            marginProtectedEtb: { type: number }
+            budgetEtb: { type: [number, 'null'] }
+            withinBudget: { type: boolean }
+        lines:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        notes:
+          type: array
+          items: { type: string }
+
+    SourcingException:
+      type: object
+      required:
+        - sku
+        - name
+        - category
+        - risk
+        - daysOfCover
+        - projectedStockout
+        - reason
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        category: { type: string }
+        risk: { type: string, enum: [critical, at_risk] }
+        daysOfCover: { type: number }
+        projectedStockout:
+          type: string
+          nullable: true
+          description: ISO date the stock is projected to run out, when measurable
+        reason: { type: string }
+        fastestSupplierId:
+          type: string
+          nullable: true
+        fastestSupplierName:
+          type: string
+          nullable: true
+        fastestLeadTimeDays:
+          type: number
+          nullable: true
+        daysLate:
+          type: number
+          nullable: true
+          description: How many days after the stockout the fastest quote would arrive
+
+    AnalyticsSummary:
+      type: object
+      required: [spendEtb, savingsEtb, forecastAccuracyPct, forecastAccuracySamples, pendingApprovals, posSent, posConfirmed, posShortFilled, posDelivered, posFailed, bySupplier, byCategory, budgets, runs]
+      properties:
+        spendEtb: { type: number }
+        savingsEtb: { type: number }
+        forecastAccuracyPct: { type: number }
+        forecastAccuracySamples: { type: integer }
+        pendingApprovals: { type: integer }
+        posSent: { type: integer }
+        posConfirmed: { type: integer }
+        posShortFilled: { type: integer }
+        posDelivered: { type: integer }
+        posFailed: { type: integer }
+        bySupplier:
+          type: array
+          items:
+            type: object
+            required: [supplierId, supplierName, orders, onTimeRate, fillRate, spendEtb]
+            properties:
+              supplierId: { type: string }
+              supplierName: { type: string }
+              orders: { type: integer }
+              onTimeDeliveries: { type: integer }
+              shortFills: { type: integer }
+              onTimeRate: { type: number }
+              fillRate: { type: number }
+              spendEtb: { type: number }
+        byCategory:
+          type: array
+          items:
+            type: object
+            properties:
+              category: { type: string }
+              spendEtb: { type: number }
+        budgets:
+          type: array
+          items:
+            type: object
+            properties:
+              category: { type: string }
+              budgetEtb: { type: number }
+              committedEtb: { type: number }
+              pendingEtb: { type: number }
+              utilisationPct: { type: number }
+              status: { type: string, enum: [ok, alert, over] }
+        runs:
+          type: object
+          properties:
+            total: { type: integer }
+            completed: { type: integer }
+            failed: { type: integer }
+            fallbackRuns: { type: integer }
