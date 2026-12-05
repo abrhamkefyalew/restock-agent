@@ -265,7 +265,13 @@ function PlanColumn({
         )}
       </dl>
 
-      <p className="mt-3 line-clamp-3 border-t border-slate-200 pt-2 text-[10px] leading-relaxed text-slate-500">
+      {option.rationale && (
+        <p className="mt-2 line-clamp-4 border-t border-slate-200 pt-2 text-[10px] leading-relaxed text-slate-600">
+          {option.rationale}
+        </p>
+      )}
+
+      <p className="mt-2 line-clamp-2 text-[10px] leading-relaxed text-slate-400">
         {option.emailSubject}
       </p>
 

@@ -444,6 +444,7 @@ export class AgentService {
                   item.onHand,
                   null,
                   email,
+                  rationaleParts.join(' '),
                 ),
                 aiPlan && aiEmail
                   ? optionFrom(
@@ -454,6 +455,7 @@ export class AgentService {
                       item.onHand,
                       Math.ceil(decision.quantity),
                       aiEmail,
+                      decision.rationale,
                     )
                   : null,
               ].filter((option): option is PlanOption => option !== null),
@@ -587,7 +589,10 @@ export class AgentService {
    * are. Only the model's alternative is computed, and only the two options are
    * written. This lets an existing queue be compared without a new scan.
    */
-  async rebuildOptions(poId?: string): Promise<{
+  async rebuildOptions(
+    poId?: string,
+    force = false,
+  ): Promise<{
     updated: string[];
     skipped: Array<{ poId: string; reason: string }>;
   }> {
@@ -601,7 +606,7 @@ export class AgentService {
         skipped.push({ poId: po.poId, reason: `status is ${po.status}` });
         return false;
       }
-      return !po.planOptions;
+      return force || !po.planOptions;
     });
     if (targets.length === 0) return { updated: [], skipped };
 
@@ -731,6 +736,7 @@ export class AgentService {
               startedAt,
               aiPlan.allocations.length === 1,
             ),
+            decision.rationale,
           );
         }
       }
@@ -884,6 +890,7 @@ function optionFrom(
   onHand: number,
   proposedQuantity: number | null,
   email: { subject: string; body: string; expectedDelivery: string },
+  rationaleOverride?: string,
 ): PlanOption {
   const quantity = allocations.reduce((sum, a) => sum + a.quantity, 0);
   const totalEtb = round2(
@@ -903,7 +910,7 @@ function optionFrom(
     daysOfCoverAfter:
       dailyDemand > 0 ? round2((onHand + quantity) / dailyDemand) : 0,
     guardrailNotes: plan.guardrailNotes,
-    rationale: plan.sourcing?.notes.join(' ') ?? '',
+    rationale: rationaleOverride?.trim() || plan.sourcing?.notes.join(' ') || '',
     proposedQuantity,
     clamped: proposedQuantity !== null && proposedQuantity !== quantity,
     traceId: `${plan.sku}:${path}`,

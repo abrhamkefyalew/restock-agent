@@ -23,6 +23,6 @@ export class AgentController {
 
   @Post('rebuild-options')
   rebuildOptions(@Body() body: RebuildOptionsDto) {
-    return this.agent.rebuildOptions(body.poId);
+    return this.agent.rebuildOptions(body.poId, body.force ?? false);
   }
 }

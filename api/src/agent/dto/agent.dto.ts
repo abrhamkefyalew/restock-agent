@@ -12,6 +12,11 @@ export class RebuildOptionsDto {
   @IsOptional()
   @IsString()
   poId?: string;
+
+  /** Recompute even when comparison options already exist. */
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
 }
 
 export class RunListQueryDto {
