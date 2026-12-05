@@ -435,7 +435,12 @@ export default function ReviewPage() {
               </Card>
 
               {trace.data ? (
-                <DecisionTracePanel trace={trace.data.trace} />
+                <DecisionTracePanel
+                  key={`${selected.poId}:${selected.chosenPath ?? 'none'}`}
+                  trace={trace.data.trace}
+                  aiTrace={trace.data.aiTrace ?? null}
+                  initialPath={selected.chosenPath === 'ai' ? 'ai' : 'code'}
+                />
               ) : trace.loading ? (
                 <Skeleton className="h-64" />
               ) : null}
