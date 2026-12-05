@@ -436,7 +436,7 @@ schema, so a field that is not declared cannot be written at all.
 |---|---|---|---|
 | Products | yes | stock, cost, price, lead time, supplier | soft: `status = archived` |
 | Suppliers | yes, id auto (`SUP-11`) | contact, terms, MOQ, active | soft: `active = false` |
-| Quotes | yes, id auto (`Q-0045`) | cost, freight, lead time, capacity, validity | soft: expires the quote |
+| Quotes | yes, id auto (`Q-0045`) | cost, freight, lead time, capacity, validity, supplier/SKU mapping | soft: expires the quote |
 | Budgets | yes | amount, alert threshold, owner | none, by design |
 
 Every write is validated server-side before it reaches the Sheet:
