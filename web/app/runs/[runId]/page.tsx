@@ -120,8 +120,12 @@ export default function RunDetailPage() {
           {purchaseOrders.length === 0 ? (
             <EmptyState
               icon="orders"
-              title="No drafts in this run"
-              description="Either no SKUs were at risk, or the guardrails blocked every proposed order."
+              title="No new drafts in this run"
+              description={
+                run.skusAtRisk > 0
+                  ? 'Every at-risk SKU is already covered by an open draft, so nothing was duplicated. Resolve those drafts on the Review queue, or the guardrails blocked the proposed order.'
+                  : 'No SKU was at risk, so there was nothing to order.'
+              }
             />
           ) : (
             <div className="overflow-x-auto">
