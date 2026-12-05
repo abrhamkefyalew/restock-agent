@@ -159,9 +159,9 @@ export default function ReviewPage() {
         }
       }
       setToast({
-        message: `${applied} order(s) set to the ${path} plan${
-          skipped ? `, ${skipped} kept their current plan` : ''
-        }.`,
+        message: `${applied} order(s) set to the ${
+          path === 'ai' ? 'AI' : 'code'
+        } plan${skipped ? `, ${skipped} kept their current plan` : ''}.`,
         tone: skipped ? 'bad' : 'good',
       });
       pending.reload();
@@ -381,7 +381,9 @@ export default function ReviewPage() {
                 onRebuilt={() => pending.reload()}
                 onChosen={(updated) => {
                   setToast({
-                    message: `${updated.poId} now uses the ${updated.chosenPath} plan.`,
+                    message: `${updated.poId} now uses the ${
+                      updated.chosenPath === 'ai' ? 'AI' : 'code'
+                    } plan.`,
                     tone: 'good',
                   });
                   pending.reload();
