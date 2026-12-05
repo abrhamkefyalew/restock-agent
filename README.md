@@ -450,8 +450,10 @@ Every write is validated server-side before it reaches the Sheet:
   every number has a floor and a ceiling.
 - **References.** A product must point at a supplier that exists, and a quote at
   a real supplier and a real SKU. A dangling id is refused.
-- **Identity is immutable.** `sku`, `supplier_id`, `quote_id`, and a budget's
-  `category` + `period` cannot be rewritten after creation.
+- **Identity is immutable.** A product's `sku`, a budget's `category` + `period`,
+  and the generated `quote_id` and supplier id cannot be rewritten after
+  creation. A product's default supplier and a quote's supplier/SKU are
+  references, and stay editable.
 - **Soft delete only.** Nothing is removed. An archived product drops out of the
   scan (`listInventory` filters it), an inactive supplier is skipped by sourcing,
   and an expired quote is already excluded by the sourcing engine. Every one of
