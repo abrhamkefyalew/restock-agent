@@ -562,7 +562,9 @@ export class AgentService {
           'run.completed',
           'run',
           runId,
-          `${run.skusScanned} SKUs scanned, ${run.skusAtRisk} at risk, ${run.posDrafted} drafts via ${run.model}; ${run.savingsEtb} ETB saved versus the single-supplier plan.`,
+          `${run.skusScanned} SKUs scanned, ${run.skusAtRisk} at risk, ${run.posDrafted} drafts via ${run.model}${
+            skipped.length > 0 ? `, ${skipped.length} SKU(s) skipped` : ''
+          }; ${run.savingsEtb} ETB saved versus the single-supplier plan.`,
         );
         await this.sendManagerDigest(run, created);
       }
