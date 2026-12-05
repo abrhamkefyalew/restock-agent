@@ -14,6 +14,7 @@ import { classifyRejection, canTransition, evaluateConfirmation, verifyWebhook }
 import { simulateScenario } from '../domain/scenario';
 import {
   BudgetLineInput,
+  DecisionTrace,
   DemandPoint,
   PurchaseOrder,
   SupplierQuote,
@@ -254,15 +255,21 @@ export class ProcurementService {
 
   async trace(poId: string) {
     const po = await this.orders.find(poId);
+    const aiTrace = parseTrace(po.aiDecisionTrace);
     if (po.decisionTrace) {
       try {
-        return { poId, trace: JSON.parse(po.decisionTrace), rebuilt: false };
+        return {
+          poId,
+          trace: JSON.parse(po.decisionTrace),
+          aiTrace,
+          rebuilt: false,
+        };
       } catch {
         /* fall through and rebuild */
       }
     }
     const plan = await this.candidates(po.sku);
-    return { poId, trace: plan.trace, rebuilt: true };
+    return { poId, trace: plan.trace, aiTrace, rebuilt: true };
   }
 
   listBudgets(period?: string) {
@@ -415,5 +422,15 @@ export class ProcurementService {
       failed,
       orders: approved,
     };
+  }
+}
+
+/** Reads a stored trace without letting one bad cell break the page. */
+function parseTrace(raw?: string): DecisionTrace | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as DecisionTrace;
+  } catch {
+    return null;
   }
 }
