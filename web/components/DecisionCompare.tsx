@@ -122,7 +122,8 @@ export function DecisionCompare({
 
   const quantityDelta = ai.quantity - code!.quantity;
   const costDelta = ai.totalEtb - code!.totalEtb;
-  const coverDelta = ai.daysOfCoverAfter - code!.daysOfCoverAfter;
+  const coverDelta =
+    Math.round((ai.daysOfCoverAfter - code!.daysOfCoverAfter) * 100) / 100;
 
   return (
     <Card>
@@ -285,7 +286,11 @@ function PlanColumn({
             : 'border border-line bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50'
         }`}
       >
-        {chosen ? 'Selected' : busy ? 'Saving...' : `Use ${label.toLowerCase()}`}
+        {chosen
+          ? 'Selected'
+          : busy
+            ? 'Saving...'
+            : `Use ${option.path === 'ai' ? 'AI' : 'code'} plan`}
       </button>
     </div>
   );
