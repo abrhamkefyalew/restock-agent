@@ -151,7 +151,8 @@ export default function ReviewPage() {
     }
   }
 
-  async function chooseAll(path: 'code' | 'ai') {    if (orders.length === 0) return;
+  async function chooseAll(path: 'code' | 'ai') {
+    if (orders.length === 0) return;
     setBulkBusy(path);
     try {
       let applied = 0;
