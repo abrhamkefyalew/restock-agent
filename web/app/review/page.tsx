@@ -130,10 +130,16 @@ export default function ReviewPage() {
         {},
       );
       setToast({
-        message: `${result.updated.length} draft(s) now have both plans.`,
+        message:
+          result.updated.length > 0
+            ? `${result.updated.length} draft(s) now have both plans. The comparison board is open.`
+            : 'Every draft already had both plans, so nothing was rebuilt. The comparison board is open.',
         tone: 'good',
       });
       pending.reload();
+      // The board is the point of the button. It opens every time, even when
+      // the repair found nothing to do, so the click always shows the plans.
+      setCompareIds([]);
     } catch (cause) {
       setToast({
         message:
