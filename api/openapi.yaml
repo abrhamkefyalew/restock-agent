@@ -604,6 +604,11 @@ paths:
                     type: boolean
                     description: True when the stored trace was missing and had to be recomputed
                   trace: { $ref: '#/components/schemas/DecisionTrace' }
+                  aiTrace:
+                    description: Trace behind the model's plan, when one is stored
+                    oneOf:
+                      - $ref: '#/components/schemas/DecisionTrace'
+                      - type: 'null'
         '404':
           $ref: '#/components/responses/NotFound'
 
