@@ -24,6 +24,8 @@ export type TraceResponse = {
   poId: string;
   rebuilt: boolean;
   trace: DecisionTrace;
+  /** The trace behind the model's plan, when the draft carries one. */
+  aiTrace?: DecisionTrace | null;
 };
 export type SupplierBasket = {
   supplierId: string;
