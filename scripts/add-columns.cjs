@@ -31,7 +31,13 @@ const DRY_RUN = process.argv.includes('--dry-run');
 
 /** Columns the v3 comparison feature needs, per tab. */
 const REQUIRED = {
-  purchase_orders: ['plan_options', 'chosen_path', 'chosen_by', 'chosen_at'],
+  purchase_orders: [
+    'plan_options',
+    'chosen_path',
+    'chosen_by',
+    'chosen_at',
+    'ai_decision_trace',
+  ],
 };
 
 function loadEnv() {
