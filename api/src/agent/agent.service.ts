@@ -154,12 +154,26 @@ export class AgentService {
       };
 
       // One read per tab for the whole run, not per SKU.
-      const [allQuotes, allDemand, suppliers, budgets] = await Promise.all([
-        this.procurement.listQuotes(),
-        this.procurement.listDemand(),
-        this.inventoryRepo.listSuppliers(),
-        this.procurement.listBudgets(),
-      ]);
+      const [allQuotes, allDemand, suppliers, budgets, openOrders] =
+        await Promise.all([
+          this.procurement.listQuotes(),
+          this.procurement.listDemand(),
+          this.inventoryRepo.listSuppliers(),
+          this.procurement.listBudgets(),
+          this.orders.list({ limit: 500 }),
+        ]);
+
+      // An open draft is one that a human has not resolved yet: waiting for
+      // approval, or approved but not sent. A new scan must not draft the same
+      // SKU again, because two pending orders for one SKU can both be approved
+      // and the same stock would be bought twice. The draft is reported as
+      // skipped instead, with the purchase order that already covers it.
+      const openDraftBySku = new Map<string, PurchaseOrder>();
+      for (const po of openOrders) {
+        if (po.status !== 'pending_approval' && po.status !== 'approved') continue;
+        const key = po.sku.toUpperCase();
+        if (!openDraftBySku.has(key)) openDraftBySku.set(key, po);
+      }
 
       const quotesBySku = new Map<string, SupplierQuote[]>();
       for (const quote of allQuotes) {
@@ -201,6 +215,15 @@ export class AgentService {
       for (const item of atRisk) {
         if (seen.has(item.sku)) continue;
         seen.add(item.sku);
+
+        const existing = openDraftBySku.get(item.sku.toUpperCase());
+        if (existing) {
+          skipped.push({
+            sku: item.sku,
+            reason: `already covered by open draft ${existing.poId} (${existing.status.replace('_', ' ')})`,
+          });
+          continue;
+        }
 
         const raw = rawBySku.get(item.sku.toUpperCase());
         if (!raw) {
