@@ -292,8 +292,16 @@ export class SheetsService implements OnModuleInit {
     const present = columns.filter((column) => header.includes(column));
     if (added.length === 0) return { added, present };
 
-    const start = header.length + 1;
+    // The header can contain a blank cell in the middle, and a range read can
+    // add a trailing empty cell. Append after the last named column instead of
+    // relying on the array length, or the write lands one column too far right.
+    const lastNamed = header.reduce(
+      (last, value, index) => (value ? index : last),
+      -1,
+    );
+    const start = lastNamed + 2;
     const end = start + added.length - 1;
+    await this.ensureGridColumns(tab, end);
     this.invalidate(tab);
     await this.client.spreadsheets.values.update({
       spreadsheetId: this.spreadsheetId,
@@ -304,6 +312,40 @@ export class SheetsService implements OnModuleInit {
     this.invalidate(tab);
 
     return { added, present };
+  }
+
+  /**
+   * A new column can fall outside the sheet's grid. Sheets rejects the write
+   * instead of growing the tab, so append the missing columns first. This is
+   * the difference between the repair button working and returning a 500 on a
+   * spreadsheet that has never been widened.
+   */
+  private async ensureGridColumns(tab: string, required: number): Promise<void> {
+    const meta = await this.client.spreadsheets.get({
+      spreadsheetId: this.spreadsheetId,
+      fields:
+        'sheets.properties(sheetId,title,gridProperties.columnCount)',
+    });
+    const properties = (meta.data.sheets ?? []).find(
+      (sheet) => sheet.properties?.title === tab,
+    )?.properties;
+    const current = properties?.gridProperties?.columnCount ?? 0;
+    if (!properties || current >= required) return;
+
+    await this.client.spreadsheets.batchUpdate({
+      spreadsheetId: this.spreadsheetId,
+      requestBody: {
+        requests: [
+          {
+            appendDimension: {
+              sheetId: properties.sheetId ?? 0,
+              dimension: 'COLUMNS',
+              length: required - current,
+            },
+          },
+        ],
+      },
+    });
   }
 
   /**
