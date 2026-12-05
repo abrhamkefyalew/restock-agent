@@ -57,6 +57,7 @@ export class DemoService {
       'chosen_path',
       'chosen_by',
       'chosen_at',
+      'ai_decision_trace',
     ]);
   }
 
