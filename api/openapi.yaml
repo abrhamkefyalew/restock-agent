@@ -765,6 +765,18 @@ components:
         decisionTrace:
           type: string
           description: Serialised decision trace as stored in the sheet
+        aiDecisionTrace:
+          type: string
+          description: Serialised trace behind the model's plan, stored beside the code trace
+        planOptions:
+          type: string
+          description: Serialised code and AI plans as stored in the sheet
+        chosenPath:
+          type: [string, 'null']
+          enum: [code, ai, null]
+          description: Which plan the human chose, null until somebody chooses
+        chosenBy: { type: [string, 'null'] }
+        chosenAt: { type: [string, 'null'], format: date-time }
 
     Run:
       type: object
