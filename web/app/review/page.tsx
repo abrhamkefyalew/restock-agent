@@ -15,6 +15,7 @@ import { Icon } from '@/components/Icon';
 import { OrderStatusBadge, PriorityBadge } from '@/components/Badges';
 import { DecisionTracePanel } from '@/components/DecisionTracePanel';
 import { DecisionCompare } from '@/components/DecisionCompare';
+import { PlanCompareBoard } from '@/components/PlanCompareBoard';
 import { Modal } from '@/components/Modal';
 import { RunAgentButton } from '@/components/RunAgentButton';
 import { Toast } from '@/components/Toast';
@@ -42,6 +43,8 @@ export default function ReviewPage() {
   const [busy, setBusy] = useState(false);
   const [bulkBusy, setBulkBusy] = useState<'code' | 'ai' | null>(null);
   const [rebuildingAll, setRebuildingAll] = useState(false);
+  // null means closed. An empty ids array means every draft in the queue.
+  const [compareIds, setCompareIds] = useState<string[] | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: 'good' | 'bad' } | null>(
     null,
   );
@@ -233,43 +236,61 @@ export default function ReviewPage() {
             <SectionHeader
               title={`Waiting for approval (${orders.length})`}
               subtitle={`${etb(orders.reduce((sum, po) => sum + po.totalEtb, 0))} total exposure`}
+              action={
+                <button
+                  type="button"
+                  onClick={() => setCompareIds([])}
+                  className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Compare all drafts
+                </button>
+              }
             />
             <div className="max-h-[calc(100vh-270px)] divide-y divide-line overflow-y-auto">
               {orders.map((po) => {
                 const active = po.poId === selectedId;
                 return (
-                  <button
-                    key={po.poId}
-                    type="button"
-                    onClick={() => setSelectedId(po.poId)}
-                    className={`w-full px-5 py-3.5 text-left transition ${
-                      active ? 'bg-emerald-50/60' : 'hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold text-ink">
-                          {po.skuName}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[10px] text-slate-400">
-                          {po.poId} - {po.sku}
-                        </p>
+                  <div key={po.poId} className="flex items-stretch">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(po.poId)}
+                      className={`min-w-0 flex-1 px-5 py-3.5 text-left transition ${
+                        active ? 'bg-emerald-50/60' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold text-ink">
+                            {po.skuName}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                            {po.poId} - {po.sku}
+                          </p>
+                        </div>
+                        <PriorityBadge priority={po.priority} />
                       </div>
-                      <PriorityBadge priority={po.priority} />
-                    </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-                      <span>
-                        {number(po.quantity)} units - {etb(po.totalEtb)}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        due {date(po.expectedDelivery)}
-                        <Icon
-                          name="chevron"
-                          className={`h-3 w-3 transition ${active ? 'text-emerald-600' : 'text-slate-300'}`}
-                        />
-                      </span>
-                    </div>
-                  </button>
+                      <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                        <span>
+                          {number(po.quantity)} units - {etb(po.totalEtb)}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          due {date(po.expectedDelivery)}
+                          <Icon
+                            name="chevron"
+                            className={`h-3 w-3 transition ${active ? 'text-emerald-600' : 'text-slate-300'}`}
+                          />
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareIds([po.poId])}
+                      title={`Compare the code and AI plans for ${po.poId}`}
+                      className="shrink-0 border-l border-line px-3 text-[10px] font-semibold text-slate-500 transition hover:bg-slate-50 hover:text-emerald-700"
+                    >
+                      Compare
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -358,6 +379,13 @@ export default function ReviewPage() {
                 </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setCompareIds([selected.poId])}
+                    className="mr-auto rounded-lg border border-line bg-white px-3.5 py-2 text-[12px] font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Compare plans
+                  </button>
                   <button
                     type="button"
                     onClick={() => setRejectOpen(true)}
@@ -530,6 +558,14 @@ export default function ReviewPage() {
             </p>
           </div>
         </Modal>
+      )}
+
+      {compareIds !== null && (
+        <PlanCompareBoard
+          orders={orders}
+          ids={compareIds.length > 0 ? compareIds : null}
+          onClose={() => setCompareIds(null)}
+        />
       )}
 
       {rejectOpen && selected && (
