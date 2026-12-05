@@ -98,13 +98,48 @@ function columnLetter(index) {
       continue;
     }
 
-    const start = columnLetter(header.length + 1);
-    const end = columnLetter(header.length + missing.length);
+    const lastNamed = header.reduce(
+      (last, value, index) => (value ? index : last),
+      -1,
+    );
+    const start = columnLetter(lastNamed + 2);
+    const end = columnLetter(lastNamed + 1 + missing.length);
     console.log(
       `${tab}: adding ${missing.join(', ')} at ${start}1:${end}1`,
     );
 
     if (DRY_RUN) continue;
+
+    // A fresh sheet can be narrower than its header row suggests. Grow the
+    // grid first, otherwise Sheets rejects the header write with a 400.
+    const meta = await sheets.spreadsheets.get({
+      spreadsheetId: sheetId,
+      fields: 'sheets.properties(sheetId,title,gridProperties.columnCount)',
+    });
+    const properties = (meta.data.sheets || []).find(
+      (sheet) => sheet.properties?.title === tab,
+    )?.properties;
+    const currentColumns = properties?.gridProperties?.columnCount ?? 0;
+    const requiredColumns = lastNamed + 1 + missing.length;
+    if (properties && currentColumns < requiredColumns) {
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: sheetId,
+        requestBody: {
+          requests: [
+            {
+              appendDimension: {
+                sheetId: properties.sheetId ?? 0,
+                dimension: 'COLUMNS',
+                length: requiredColumns - currentColumns,
+              },
+            },
+          ],
+        },
+      });
+      console.log(
+        `${tab}: widened grid ${currentColumns} -> ${requiredColumns} columns`,
+      );
+    }
 
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
