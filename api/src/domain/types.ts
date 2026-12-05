@@ -152,6 +152,8 @@ export interface PurchaseOrder {
   /** Quantity the supplier actually confirmed, from the signed webhook. */
   confirmedQty?: number | null;
   decisionTrace?: string;
+  /** The trace behind the model's own plan, stored next to the code trace. */
+  aiDecisionTrace?: string;
   items?: PurchaseOrderItem[];
   /**
    * Both candidate plans as JSON. Written once at draft time and never
