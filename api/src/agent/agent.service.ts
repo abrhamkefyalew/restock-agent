@@ -14,8 +14,11 @@ import {
   AgentDecision,
   BudgetAllocationLine,
   BudgetLineInput,
+  DecisionPath,
   InventoryItemView,
   InventoryRow,
+  PlanOption,
+  Priority,
   PurchaseOrder,
   Run,
   RunResult,
@@ -183,6 +186,9 @@ export class AgentService {
         item: InventoryItemView;
         raw: InventoryRow;
         plan: SkuPlan;
+        /** The model's quantity, priced through the same guardrails. */
+        aiPlan: SkuPlan | null;
+        decision: AgentDecision;
       }> = [];
 
       // One read of the inventory tab for the whole plan loop. Reading per SKU
@@ -223,7 +229,43 @@ export class AgentService {
           });
           continue;
         }
-        prepared.push({ item, raw, plan });
+
+        // Second plan. The model's own quantity is priced through exactly the
+        // same guardrails, supplier filters, pack rounding and ceiling as the
+        // code plan, so the human is comparing two legal orders, not a legal
+        // one against a raw number. The model's priority is kept because
+        // urgency is judgement and carries no arithmetic risk.
+        const decision =
+          decisions.get(item.sku) ??
+          this.deterministicDecision(item, startedAt);
+        const proposedQty =
+          Number.isFinite(decision.quantity) && decision.quantity > 0
+            ? Math.ceil(decision.quantity)
+            : null;
+
+        let aiPlan: SkuPlan | null = null;
+        if (proposedQty !== null) {
+          if (proposedQty === plan.quantity) {
+            aiPlan = plan;
+          } else {
+            const candidate = planSku({
+              item: raw,
+              quotes: quotesBySku.get(item.sku.toUpperCase()) ?? [],
+              suppliers,
+              history: historyBySku.get(item.sku.toUpperCase()) ?? [],
+              memoryBias: biasByCategory.get(item.category) ?? {},
+              settings: planSettings,
+              now: startedAt,
+              traceId: `${runId}:${item.sku}:ai`,
+              quantityOverride: proposedQty,
+            });
+            if (candidate.action === 'order' && candidate.quantity > 0) {
+              aiPlan = candidate;
+            }
+          }
+        }
+
+        prepared.push({ item, raw, plan, aiPlan, decision });
       }
 
       // Budget pressure is applied once per category, across the whole basket,
@@ -290,7 +332,7 @@ export class AgentService {
       let savingsEtb = 0;
       let budgetUsedEtb = 0;
 
-      for (const { item, plan } of prepared) {
+      for (const { item, plan, aiPlan, decision } of prepared) {
         const allocationLine = budgetLineBySku.get(item.sku) ?? null;
         if (
           allocationLine &&
@@ -316,9 +358,6 @@ export class AgentService {
           continue;
         }
 
-        const decision =
-          decisions.get(item.sku) ??
-          this.deterministicDecision(item, startedAt);
         const priority = priorityFor(plan.forecast.daysOfCover, item.leadTimeDays);
         const trace = {
           ...plan.trace,
@@ -327,33 +366,31 @@ export class AgentService {
         };
         const traceJson = JSON.stringify(trace).slice(0, 45_000);
 
+        const aiAllocations = aiPlan
+          ? aiPlan === plan
+            ? allocations
+            : aiPlan.allocations
+          : [];
+        const aiEmail =
+          aiPlan && aiAllocations.length > 0
+            ? emailFor(
+                item,
+                aiAllocations[0],
+                decision,
+                startedAt,
+                aiAllocations.length === 1,
+              )
+            : null;
+
         for (const allocation of allocations) {
-          const expectedDelivery = dateOnly(
-            addDays(startedAt, allocation.leadTimeDays),
+          const email = emailFor(
+            item,
+            allocation,
+            decision,
+            startedAt,
+            allocations.length === 1,
           );
-          const supplierItem: InventoryItemView = {
-            ...item,
-            supplierName: allocation.supplierName,
-            unitCostEtb: allocation.landedCostEtb,
-          };
-          const template = fallbackEmail(
-            supplierItem,
-            allocation.quantity,
-            expectedDelivery,
-          );
-          // Model copy is used only when it names the supplier that was actually
-          // chosen. A stale or invented greeting falls back to the deterministic
-          // template, so a draft can never be addressed to the wrong supplier.
-          const modelBodyIsSafe =
-            !/\d/.test(decision.emailBody) &&
-            allocations.length === 1 &&
-            addressesSupplier(decision.emailBody, allocation.supplierName);
-          const emailBody = modelBodyIsSafe
-            ? `${decision.emailBody}\n\nOrder details: ${allocation.quantity} x ${item.name} (${item.sku}) from ${allocation.supplierName}. Unit landed cost ${allocation.landedCostEtb} ETB. Requested delivery: ${expectedDelivery}.`
-            : template.body;
-          const emailSubject = /\d/.test(decision.emailSubject)
-            ? template.subject
-            : decision.emailSubject;
+          const { expectedDelivery } = email;
 
           const rationaleParts = [
             plan.sourcing?.notes.join(' ') ?? '',
@@ -388,12 +425,42 @@ export class AgentService {
             sentAt: null,
             expectedDelivery,
             idempotencyKey: `${item.sku}:${runId}:${allocation.supplierId}`,
-            emailSubject,
-            emailBody,
+            emailSubject: email.subject,
+            emailBody: email.body,
             approvedBy: null,
             calendarEventId: null,
             providerMessageId: null,
             decisionTrace: traceJson,
+            // Both plans are written once and never rewritten. The rejected
+            // option stays readable, so the audit trail shows what was not
+            // chosen and how far apart the two plans were.
+            planOptions: JSON.stringify(
+              [
+                optionFrom(
+                  'code',
+                  plan,
+                  allocations,
+                  priority,
+                  item.onHand,
+                  null,
+                  email,
+                ),
+                aiPlan && aiEmail
+                  ? optionFrom(
+                      'ai',
+                      aiPlan,
+                      aiAllocations,
+                      decision.priority,
+                      item.onHand,
+                      Math.ceil(decision.quantity),
+                      aiEmail,
+                    )
+                  : null,
+              ].filter((option): option is PlanOption => option !== null),
+            ).slice(0, 20_000),
+            chosenPath: null,
+            chosenBy: null,
+            chosenAt: null,
           });
 
           budgetUsedEtb += allocation.lineTotalEtb;
@@ -512,6 +579,178 @@ export class AgentService {
     }
   }
 
+  /**
+   * Fills the comparison options on drafts created before the feature existed.
+   *
+   * The order itself is the code plan, so nothing on it changes: the stored
+   * quantity, supplier, cost and email become the code option exactly as they
+   * are. Only the model's alternative is computed, and only the two options are
+   * written. This lets an existing queue be compared without a new scan.
+   */
+  async rebuildOptions(poId?: string): Promise<{
+    updated: string[];
+    skipped: Array<{ poId: string; reason: string }>;
+  }> {
+    const skipped: Array<{ poId: string; reason: string }> = [];
+    const candidates = poId
+      ? [await this.orders.find(poId)]
+      : await this.orders.list({ status: 'pending_approval', limit: 200 });
+
+    const targets = candidates.filter((po) => {
+      if (po.status !== 'pending_approval') {
+        skipped.push({ poId: po.poId, reason: `status is ${po.status}` });
+        return false;
+      }
+      return !po.planOptions;
+    });
+    if (targets.length === 0) return { updated: [], skipped };
+
+    const startedAt = new Date();
+    const g = this.settings.guardrails;
+    const planSettings: PlanSettings = {
+      safetyStockDays: g.safetyStockDays,
+      reviewWindowDays: g.reviewWindowDays,
+      maxCoverDays: g.maxCoverDays,
+      poCeilingEtb: g.poCeilingEtb,
+      serviceLevelZ: 1.65,
+      splitSavingThresholdPct: 4,
+      maxSuppliersPerSku: 2,
+    };
+
+    const [allQuotes, allDemand, suppliers, rawRows, view] = await Promise.all([
+      this.procurement.listQuotes(),
+      this.procurement.listDemand(),
+      this.inventoryRepo.listSuppliers(),
+      this.inventory.rawAll(),
+      this.inventory.list({ risk: 'all' }),
+    ]);
+
+    const rawBySku = new Map(
+      rawRows.map((row) => [row.sku.toUpperCase(), row]),
+    );
+    const viewBySku = new Map(
+      view.items.map((item) => [item.sku.toUpperCase(), item]),
+    );
+
+    const items: InventoryItemView[] = [];
+    for (const po of targets) {
+      const item = viewBySku.get(po.sku.toUpperCase());
+      if (item) items.push(item);
+      else skipped.push({ poId: po.poId, reason: 'inventory row not found' });
+    }
+    if (items.length === 0) return { updated: [], skipped };
+
+    const biasByCategory = new Map<string, Record<string, number>>();
+    for (const category of new Set(items.map((item) => item.category))) {
+      biasByCategory.set(category, await this.procurement.costBiasFor(category));
+    }
+
+    const { decisions } = await this.decide(items);
+    const updated: string[] = [];
+
+    for (const po of targets) {
+      const item = viewBySku.get(po.sku.toUpperCase());
+      const raw = rawBySku.get(po.sku.toUpperCase());
+      if (!item || !raw) continue;
+
+      const decision =
+        decisions.get(po.sku.toUpperCase()) ??
+        this.deterministicDecision(item, startedAt);
+
+      const plan = planSku({
+        item: raw,
+        quotes: allQuotes.filter(
+          (quote) => quote.sku.toUpperCase() === item.sku.toUpperCase(),
+        ),
+        suppliers,
+        history: allDemand.filter(
+          (point) => point.sku.toUpperCase() === item.sku.toUpperCase(),
+        ),
+        memoryBias: biasByCategory.get(item.category) ?? {},
+        settings: planSettings,
+        now: startedAt,
+        traceId: `${po.runId}:${item.sku}`,
+      });
+
+      const codeOption: PlanOption = {
+        path: 'code',
+        quantity: po.quantity,
+        priority: po.priority,
+        supplierId: po.supplierId,
+        supplierName: po.supplierName,
+        unitCostEtb: po.unitCostEtb,
+        totalEtb: po.totalEtb,
+        daysOfCoverAfter:
+          plan.forecast.dailyDemand > 0
+            ? round2((item.onHand + po.quantity) / plan.forecast.dailyDemand)
+            : 0,
+        guardrailNotes: plan.guardrailNotes,
+        rationale: po.rationale,
+        proposedQuantity: null,
+        clamped: false,
+        traceId: `${po.runId}:${item.sku}`,
+        emailSubject: po.emailSubject,
+        emailBody: po.emailBody,
+        expectedDelivery: po.expectedDelivery ?? '',
+      };
+
+      const proposedQty =
+        Number.isFinite(decision.quantity) && decision.quantity > 0
+          ? Math.ceil(decision.quantity)
+          : null;
+
+      let aiOption: PlanOption | null = null;
+      if (proposedQty !== null && proposedQty !== po.quantity) {
+        const aiPlan = planSku({
+          item: raw,
+          quotes: allQuotes.filter(
+            (quote) => quote.sku.toUpperCase() === item.sku.toUpperCase(),
+          ),
+          suppliers,
+          history: allDemand.filter(
+            (point) => point.sku.toUpperCase() === item.sku.toUpperCase(),
+          ),
+          memoryBias: biasByCategory.get(item.category) ?? {},
+          settings: planSettings,
+          now: startedAt,
+          traceId: `${po.runId}:${item.sku}:ai`,
+          quantityOverride: proposedQty,
+        });
+        if (aiPlan.action === 'order' && aiPlan.allocations.length > 0) {
+          aiOption = optionFrom(
+            'ai',
+            aiPlan,
+            aiPlan.allocations,
+            decision.priority,
+            item.onHand,
+            proposedQty,
+            emailFor(
+              item,
+              aiPlan.allocations[0],
+              decision,
+              startedAt,
+              aiPlan.allocations.length === 1,
+            ),
+          );
+        }
+      }
+
+      await this.orders.update(po.poId, {
+        planOptions: JSON.stringify(
+          [codeOption, aiOption].filter(
+            (option): option is PlanOption => option !== null,
+          ),
+        ).slice(0, 20_000),
+        chosenPath: null,
+        chosenBy: null,
+        chosenAt: null,
+      });
+      updated.push(po.poId);
+    }
+
+    return { updated, skipped };
+  }
+
   private async decide(items: InventoryItemView[]): Promise<{
     decisions: Map<string, AgentDecision>;
     model: string;
@@ -588,7 +827,91 @@ export class AgentService {
   }
 }
 
+/**
+ * Builds the email for one allocation. The model copy is used only when it
+ * names the supplier that was actually chosen and contains no digit; anything
+ * else falls back to the deterministic template. Extracted so both plans are
+ * described by the same rules.
+ */
+function emailFor(
+  item: InventoryItemView,
+  allocation: SourcingAllocation,
+  decision: AgentDecision,
+  startedAt: Date,
+  allowModelCopy: boolean,
+): { subject: string; body: string; expectedDelivery: string } {
+  const expectedDelivery = dateOnly(
+    addDays(startedAt, allocation.leadTimeDays),
+  );
+  const supplierItem: InventoryItemView = {
+    ...item,
+    supplierName: allocation.supplierName,
+    unitCostEtb: allocation.landedCostEtb,
+  };
+  const template = fallbackEmail(
+    supplierItem,
+    allocation.quantity,
+    expectedDelivery,
+  );
+  const modelBodyIsSafe =
+    allowModelCopy &&
+    !/\d/.test(decision.emailBody) &&
+    addressesSupplier(decision.emailBody, allocation.supplierName);
+
+  return {
+    subject: /\d/.test(decision.emailSubject)
+      ? template.subject
+      : decision.emailSubject,
+    body: modelBodyIsSafe
+      ? `${decision.emailBody}\n\nOrder details: ${allocation.quantity} x ${item.name} (${item.sku}) from ${allocation.supplierName}. Unit landed cost ${allocation.landedCostEtb} ETB. Requested delivery: ${expectedDelivery}.`
+      : template.body,
+    expectedDelivery,
+  };
+}
+
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * Flattens one already-guardrailed plan into the shape the comparison card
+ * renders. Nothing here decides anything: it only reports what the engines
+ * produced, so the two options are described in identical terms.
+ */
+function optionFrom(
+  path: DecisionPath,
+  plan: SkuPlan,
+  allocations: SourcingAllocation[],
+  priority: Priority,
+  onHand: number,
+  proposedQuantity: number | null,
+  email: { subject: string; body: string; expectedDelivery: string },
+): PlanOption {
+  const quantity = allocations.reduce((sum, a) => sum + a.quantity, 0);
+  const totalEtb = round2(
+    allocations.reduce((sum, a) => sum + a.lineTotalEtb, 0),
+  );
+  const first = allocations[0];
+  const dailyDemand = plan.forecast.dailyDemand;
+
+  return {
+    path,
+    quantity,
+    priority,
+    supplierId: first?.supplierId ?? '',
+    supplierName: first?.supplierName ?? '',
+    unitCostEtb: quantity > 0 ? round2(totalEtb / quantity) : 0,
+    totalEtb,
+    daysOfCoverAfter:
+      dailyDemand > 0 ? round2((onHand + quantity) / dailyDemand) : 0,
+    guardrailNotes: plan.guardrailNotes,
+    rationale: plan.sourcing?.notes.join(' ') ?? '',
+    proposedQuantity,
+    clamped: proposedQuantity !== null && proposedQuantity !== quantity,
+    traceId: `${plan.sku}:${path}`,
+    emailSubject: email.subject,
+    emailBody: email.body,
+    expectedDelivery: email.expectedDelivery,
+  };
+}
 
 /**
  * Shrinks a sourcing plan to the quantity a category budget allows, keeping

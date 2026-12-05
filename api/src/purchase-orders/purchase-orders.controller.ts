@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import {
   ApprovePurchaseOrderDto,
+  ChoosePathDto,
   PurchaseOrderQueryDto,
   RejectPurchaseOrderDto,
 } from './dto/purchase-order.dto';
@@ -23,6 +24,11 @@ export class PurchaseOrdersController {
   @Get(':poId/email')
   email(@Param('poId') poId: string) {
     return this.orders.emailPreview(poId);
+  }
+
+  @Post(':poId/choose')
+  choose(@Param('poId') poId: string, @Body() body: ChoosePathDto) {
+    return this.orders.choose(poId, body.path, body.actor);
   }
 
   @Post(':poId/approve')

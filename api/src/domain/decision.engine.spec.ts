@@ -116,4 +116,56 @@ describe('planSku', () => {
     expect(plan.memoryApplied).toBe(true);
     expect(plan.trace.memory.applied).toBe(true);
   });
+
+  it('clamps an over-large quantity override to the cover cap', () => {
+    const plan = planSku({
+      item: item(),
+      quotes: [quote({ availableQty: 10_000 })],
+      suppliers: [supplier()],
+      settings,
+      now: NOW,
+      quantityOverride: 100_000,
+    });
+
+    // 90 cover days x 20 units/day - 120 on hand = 1,680 units is the ceiling.
+    expect(plan.action).toBe('order');
+    expect(plan.quantity).toBeGreaterThan(0);
+    expect(plan.quantity).toBeLessThanOrEqual(1_680);
+    expect(plan.guardrailNotes.join(' ')).toMatch(/capped at 90 days of cover/i);
+  });
+
+  it('raises an under-sized quantity override to the supplier MOQ', () => {
+    const plan = planSku({
+      item: item(),
+      quotes: [quote()],
+      suppliers: [supplier()],
+      settings,
+      now: NOW,
+      quantityOverride: 1,
+    });
+
+    expect(plan.action).toBe('order');
+    expect(plan.quantity).toBeGreaterThanOrEqual(24);
+  });
+
+  it('produces the same plan whether or not an override matches the computed quantity', () => {
+    const base = planSku({
+      item: item(),
+      quotes: [quote()],
+      suppliers: [supplier()],
+      settings,
+      now: NOW,
+    });
+    const same = planSku({
+      item: item(),
+      quotes: [quote()],
+      suppliers: [supplier()],
+      settings,
+      now: NOW,
+      quantityOverride: base.quantity,
+    });
+
+    expect(same.quantity).toBe(base.quantity);
+    expect(same.totalEtb).toBe(base.totalEtb);
+  });
 });

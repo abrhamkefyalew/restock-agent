@@ -70,6 +70,38 @@ export interface InventorySummary {
 
 export type Priority = 'urgent' | 'high' | 'normal';
 
+/** Which of the two plans produced the numbers on a draft. */
+export type DecisionPath = 'code' | 'ai';
+
+/**
+ * One executable candidate plan for a single SKU.
+ *
+ * Both options are produced inside the same run. Both have already passed the
+ * guardrails, the supplier hard filters and the category budget, so either one
+ * is legal to send. The difference between them is judgement, not legality.
+ */
+export interface PlanOption {
+  path: DecisionPath;
+  quantity: number;
+  priority: Priority;
+  supplierId: string;
+  supplierName: string;
+  unitCostEtb: number;
+  totalEtb: number;
+  daysOfCoverAfter: number;
+  guardrailNotes: string[];
+  rationale: string;
+  /** What the model asked for, before the guardrails. Null on the code path. */
+  proposedQuantity: number | null;
+  /** True when the guardrails changed the proposed quantity. */
+  clamped: boolean;
+  traceId: string;
+  /** The exact email this option would send. Stored so a choice is a copy. */
+  emailSubject: string;
+  emailBody: string;
+  expectedDelivery: string;
+}
+
 export type PurchaseOrderStatus =
   | 'pending_approval'
   | 'approved'
@@ -121,6 +153,15 @@ export interface PurchaseOrder {
   confirmedQty?: number | null;
   decisionTrace?: string;
   items?: PurchaseOrderItem[];
+  /**
+   * Both candidate plans as JSON. Written once at draft time and never
+   * rewritten, so the rejected option stays readable in the audit trail.
+   */
+  planOptions?: string;
+  /** Which option the human picked. Null until somebody chooses. */
+  chosenPath?: DecisionPath | null;
+  chosenBy?: string | null;
+  chosenAt?: string | null;
 }
 
 export interface Run {

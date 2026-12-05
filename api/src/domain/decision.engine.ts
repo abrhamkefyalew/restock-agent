@@ -38,6 +38,14 @@ export interface SkuPlanInput {
   now?: Date;
   traceId?: string;
   budgetLine?: BudgetAllocationLine | null;
+  /**
+   * Replaces the computed target quantity before sourcing runs.
+   *
+   * Used to price the model's proposal through exactly the same guardrails as
+   * the code plan. The AI option can therefore never skip the MOQ, the pack
+   * size, the cover cap or the purchase order ceiling.
+   */
+  quantityOverride?: number;
 }
 
 export interface SkuPlan {
@@ -103,12 +111,20 @@ export function planSku(input: SkuPlanInput): SkuPlan {
     };
   }
 
-  const requiredQty = Math.max(
+  const computedQty = Math.max(
     0,
     Math.ceil(
       forecast.reorderPoint - item.onHand - (item.onOrder ?? 0),
     ),
   );
+
+  // A quantity override comes from the model. It is only ever used as the
+  // input to sourcing, so the guardrails below still decide what is legal.
+  const overrideQty =
+    Number.isFinite(input.quantityOverride) && (input.quantityOverride ?? 0) > 0
+      ? Math.ceil(input.quantityOverride as number)
+      : null;
+  const requiredQty = overrideQty ?? computedQty;
 
   if (requiredQty <= 0) {
     return {

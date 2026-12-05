@@ -14,6 +14,7 @@ import { useApi } from '@/lib/use-api';
 import { Icon } from '@/components/Icon';
 import { OrderStatusBadge, PriorityBadge } from '@/components/Badges';
 import { DecisionTracePanel } from '@/components/DecisionTracePanel';
+import { DecisionCompare } from '@/components/DecisionCompare';
 import { Modal } from '@/components/Modal';
 import { RunAgentButton } from '@/components/RunAgentButton';
 import { Toast } from '@/components/Toast';
@@ -39,6 +40,8 @@ export default function ReviewPage() {
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState<'code' | 'ai' | null>(null);
+  const [rebuildingAll, setRebuildingAll] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'good' | 'bad' } | null>(
     null,
   );
@@ -116,13 +119,94 @@ export default function ReviewPage() {
 
   const loading = pending.loading && !pending.data;
 
+  async function rebuildAll() {
+    setRebuildingAll(true);
+    try {
+      const result = await api.post<{ updated: string[] }>(
+        '/api/agent/rebuild-options',
+        {},
+      );
+      setToast({
+        message: `${result.updated.length} draft(s) now have both plans.`,
+        tone: 'good',
+      });
+      pending.reload();
+    } catch (cause) {
+      setToast({
+        message:
+          cause instanceof Error ? cause.message : 'Comparison build failed',
+        tone: 'bad',
+      });
+    } finally {
+      setRebuildingAll(false);
+    }
+  }
+
+  async function chooseAll(path: 'code' | 'ai') {    if (orders.length === 0) return;
+    setBulkBusy(path);
+    try {
+      let applied = 0;
+      let skipped = 0;
+      for (const order of orders) {
+        try {
+          await api.post<{ po: PurchaseOrder; budget: unknown }>(
+            `/api/purchase-orders/${encodeURIComponent(order.poId)}/choose`,
+            { path },
+          );
+          applied += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      setToast({
+        message: `${applied} order(s) set to the ${path} plan${
+          skipped ? `, ${skipped} kept their current plan` : ''
+        }.`,
+        tone: skipped ? 'bad' : 'good',
+      });
+      pending.reload();
+      preview.reload();
+      trace.reload();
+    } finally {
+      setBulkBusy(null);
+    }
+  }
+
   return (
     <>
       <PageHeader
         eyebrow="Human in the loop"
         title="Review queue"
-        description="Every draft shows the model's reasoning, the guardrailed quantity, and the exact supplier email. Approving is the only path to sending."
-        actions={<RunAgentButton label="Scan again" />}
+        description="Every draft shows both plans side by side: the deterministic code plan and the AI plan, both guardrailed. Pick one, then approve. Approving is the only path to sending."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={rebuildAll}
+              disabled={rebuildingAll || bulkBusy !== null || orders.length === 0}
+              className="rounded-lg border border-line bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {rebuildingAll ? 'Building...' : 'Build comparisons'}
+            </button>
+            <button
+              type="button"
+              onClick={() => chooseAll('code')}
+              disabled={bulkBusy !== null || orders.length === 0}
+              className="rounded-lg border border-line bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {bulkBusy === 'code' ? 'Applying...' : 'Use code plan for all'}
+            </button>
+            <button
+              type="button"
+              onClick={() => chooseAll('ai')}
+              disabled={bulkBusy !== null || orders.length === 0}
+              className="rounded-lg border border-line bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {bulkBusy === 'ai' ? 'Applying...' : 'Use AI plan for all'}
+            </button>
+            <RunAgentButton label="Scan again" />
+          </div>
+        }
       />
 
       {pending.error && <ErrorState message={pending.error} onRetry={pending.reload} />}
@@ -291,6 +375,20 @@ export default function ReviewPage() {
                   </button>
                 </div>
               </Card>
+
+              <DecisionCompare
+                po={selected}
+                onRebuilt={() => pending.reload()}
+                onChosen={(updated) => {
+                  setToast({
+                    message: `${updated.poId} now uses the ${updated.chosenPath} plan.`,
+                    tone: 'good',
+                  });
+                  pending.reload();
+                  preview.reload();
+                  trace.reload();
+                }}
+              />
 
               <Card>
                 <SectionHeader

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { AgentService } from './agent.service';
-import { RunAgentDto, RunListQueryDto } from './dto/agent.dto';
+import { RunAgentDto, RunListQueryDto, RebuildOptionsDto } from './dto/agent.dto';
 
 @Controller('agent')
 export class AgentController {
@@ -19,5 +19,10 @@ export class AgentController {
   @Get('runs/:runId')
   getRun(@Param('runId') runId: string) {
     return this.agent.getRun(runId);
+  }
+
+  @Post('rebuild-options')
+  rebuildOptions(@Body() body: RebuildOptionsDto) {
+    return this.agent.rebuildOptions(body.poId);
   }
 }

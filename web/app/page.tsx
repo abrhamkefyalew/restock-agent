@@ -20,6 +20,7 @@ import type {
   Run,
 } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { parsePlanOptions } from '@/lib/plans';
 
 export default function DashboardPage() {
   const inventory = useApi<InventoryResponse>('/api/inventory?risk=all');
@@ -33,6 +34,19 @@ export default function DashboardPage() {
   const pendingOrders = pending.data ?? [];
   const pendingValue = pendingOrders.reduce((sum, po) => sum + po.totalEtb, 0);
   const latestRun = runs.data?.[0];
+
+  const planSplit = useMemo(() => {
+    let differing = 0;
+    let undecided = 0;
+    for (const po of pendingOrders) {
+      const options = parsePlanOptions(po.planOptions);
+      const code = options.find((option) => option.path === 'code');
+      const ai = options.find((option) => option.path === 'ai');
+      if (code && ai && ai.quantity !== code.quantity) differing += 1;
+      if (code && !po.chosenPath) undecided += 1;
+    }
+    return { differing, undecided };
+  }, [pendingOrders]);
 
   const atRisk = useMemo(
     () =>
@@ -354,8 +368,8 @@ export default function DashboardPage() {
             <ol className="space-y-3 p-5">
               {[
                 ['Deterministic scan', 'days of cover vs lead time'],
-                ['Gemini planning', 'quantity, priority, rationale'],
-                ['Guardrails', 'MOQ, pack size, cover cap, ceiling'],
+                ['Two plans', 'code engine and Gemini, same guardrails'],
+                ['Human picks', 'compare both, choose per order'],
                 ['Human approval', 'nothing sends automatically'],
               ].map(([title, subtitle], index) => (
                 <li key={title} className="flex gap-3">
@@ -369,6 +383,30 @@ export default function DashboardPage() {
                 </li>
               ))}
             </ol>
+            <div className="border-t border-line px-5 py-3 text-[11px] leading-relaxed text-slate-500">
+              {pending.data ? (
+                <>
+                  <span className="font-semibold text-slate-700">
+                    {planSplit.differing}
+                  </span>{' '}
+                  of {pendingOrders.length} draft(s) have a different AI plan
+                  {planSplit.undecided > 0
+                    ? `, ${planSplit.undecided} still need a choice`
+                    : pendingOrders.length > 0
+                      ? ', all chosen'
+                      : ''}
+                  .{' '}
+                  <Link
+                    href="/review"
+                    className="font-semibold text-emerald-700 hover:text-emerald-800"
+                  >
+                    Compare
+                  </Link>
+                </>
+              ) : (
+                'Loading the draft comparison'
+              )}
+            </div>
           </Card>
         </div>
       </div>

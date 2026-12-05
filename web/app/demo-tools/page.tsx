@@ -41,6 +41,15 @@ export default function DemoToolsPage() {
   );
   const [resetSummary, setResetSummary] = useState<string[]>([]);
 
+  const [columnStage, setColumnStage] = useState<'idle' | 'running' | 'done'>(
+    'idle',
+  );
+  const [columnResult, setColumnResult] = useState<{
+    added: string[];
+    present: string[];
+  } | null>(null);
+  const [columnError, setColumnError] = useState<string | null>(null);
+
   const selected = orders.find((order) => order.poId === poId);
   const disabled = demo.data ? !demo.data.enabled : false;
 
@@ -94,6 +103,23 @@ export default function DemoToolsPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Reset failed');
       setResetStage('idle');
+    }
+  }
+
+  async function repairColumns() {
+    setColumnStage('running');
+    setColumnError(null);
+    try {
+      const response = await api.post<{ added: string[]; present: string[] }>(
+        '/api/demo/sheet-columns',
+      );
+      setColumnResult(response);
+      setColumnStage('done');
+    } catch (cause) {
+      setColumnError(
+        cause instanceof Error ? cause.message : 'Column repair failed',
+      );
+      setColumnStage('idle');
     }
   }
 
@@ -257,6 +283,54 @@ export default function DemoToolsPage() {
                   Open Purchase orders and Control tower to see the new status and short fill.
                 </p>
               </div>
+            )}
+          </div>
+        </Card>
+
+        <Card>
+          <SectionHeader
+            title="Sheet schema"
+            subtitle="Adds the AI versus code columns to purchase_orders"
+          />
+          <div className="space-y-4 p-5 text-[12px] text-slate-600">
+            <p>
+              Each draft stores two plans so a human can compare them. If the sheet
+              predates that feature, the four columns are missing and the values are
+              dropped on write. This adds them to the header row only. No order is
+              changed and no row is cleared.
+            </p>
+            <button
+              type="button"
+              onClick={repairColumns}
+              disabled={columnStage === 'running' || disabled}
+              className="rounded-lg border border-line bg-white px-4 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {columnStage === 'running' ? 'Checking...' : 'Repair sheet columns'}
+            </button>
+
+            {columnStage === 'done' && columnResult && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-[11px] text-emerald-900">
+                {columnResult.added.length === 0 ? (
+                  <p className="font-semibold">
+                    Already up to date. Nothing was written.
+                  </p>
+                ) : (
+                  <>
+                    <p className="font-semibold">
+                      Added {columnResult.added.length} column(s).
+                    </p>
+                    <p className="mt-1 font-mono text-[10px] text-emerald-800">
+                      {columnResult.added.join(', ')}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+
+            {columnError && (
+              <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
+                {columnError}
+              </p>
             )}
           </div>
         </Card>

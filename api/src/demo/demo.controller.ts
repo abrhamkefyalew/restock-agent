@@ -20,4 +20,9 @@ export class DemoController {
   reset() {
     return this.demo.resetData();
   }
+
+  @Post('sheet-columns')
+  sheetColumns() {
+    return this.demo.ensureColumns();
+  }
 }

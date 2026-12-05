@@ -1,10 +1,17 @@
-import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class RunAgentDto {
   @IsOptional()
   @IsBoolean()
   dryRun?: boolean;
+}
+
+export class RebuildOptionsDto {
+  /** Omit to fill every pending draft that has no comparison yet. */
+  @IsOptional()
+  @IsString()
+  poId?: string;
 }
 
 export class RunListQueryDto {

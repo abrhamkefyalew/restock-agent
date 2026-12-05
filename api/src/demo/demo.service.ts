@@ -11,6 +11,7 @@ import { existsSync } from 'fs';
 import { resolve } from 'path';
 import { promisify } from 'util';
 import { signPayload } from '../domain/webhook';
+import { TAB } from '../inventory/inventory.repository';
 import { PurchaseOrdersRepository } from '../purchase-orders/purchase-orders.repository';
 import { SheetsService } from '../sheets/sheets.service';
 import { DemoConfirmationDto } from './demo.dto';
@@ -40,6 +41,23 @@ export class DemoService {
 
   status(): { enabled: boolean } {
     return { enabled: this.enabled() };
+  }
+
+  /**
+   * Adds the columns the comparison feature needs to an existing sheet.
+   *
+   * The demo sheet is created once and then accumulates orders, so a schema
+   * change cannot rely on re-seeding. This repairs the header row only and
+   * leaves every stored order untouched.
+   */
+  async ensureColumns(): Promise<{ added: string[]; present: string[] }> {
+    this.assertEnabled();
+    return this.sheets.ensureColumns(TAB.purchaseOrders, [
+      'plan_options',
+      'chosen_path',
+      'chosen_by',
+      'chosen_at',
+    ]);
   }
 
   private assertEnabled(): void {

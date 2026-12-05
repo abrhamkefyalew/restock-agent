@@ -143,8 +143,9 @@ export interface paths {
         /**
          * Trigger a restock scan now
          * @description Runs the deterministic risk scan, asks Gemini for quantity, priority and
-         *     rationale on at-risk SKUs only, applies guardrails, and writes draft
-         *     purchase orders with status pending_approval. Never sends anything.
+         *     rationale on at-risk SKUs only, prices the model's proposal through the same
+         *     guardrails as the code plan, and writes draft purchase orders with both plans
+         *     stored and status pending_approval. Never sends anything.
          */
         post: {
             parameters: {
@@ -1259,6 +1260,12 @@ export interface components {
             confirmedQty?: number | null;
             /** @description Serialised decision trace as stored in the sheet */
             decisionTrace?: string;
+            /** @description Both candidate plans as JSON, written once at draft time */
+            planOptions?: string;
+            /** @enum {string} */
+            chosenPath?: "code" | "ai" | null;
+            chosenBy?: string | null;
+            chosenAt?: string | null;
         };
         Run: {
             runId: string;

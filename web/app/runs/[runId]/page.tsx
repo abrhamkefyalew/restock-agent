@@ -14,7 +14,8 @@ import {
   Stat,
 } from '@/components/ui';
 import { date, dateTime, duration, etb, number } from '@/lib/format';
-import type { RunDetail } from '@/lib/types';
+import { parsePlanOptions } from '@/lib/plans';
+import type { PurchaseOrder, RunDetail } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
 export default function RunDetailPage() {
@@ -114,7 +115,7 @@ export default function RunDetailPage() {
         <Card>
           <SectionHeader
             title={`Purchase orders (${purchaseOrders.length})`}
-            subtitle="Drafts produced by this scan"
+            subtitle="Code and AI quantity side by side, per draft"
           />
           {purchaseOrders.length === 0 ? (
             <EmptyState
@@ -124,13 +125,14 @@ export default function RunDetailPage() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] text-left">
+              <table className="w-full min-w-[780px] text-left">
                 <thead>
                   <tr className="border-b border-line text-[10px] uppercase tracking-wider text-slate-400">
                     <th className="px-5 py-2.5 font-semibold">Order</th>
                     <th className="px-3 py-2.5 font-semibold">SKU</th>
                     <th className="px-3 py-2.5 text-right font-semibold">Qty</th>
                     <th className="px-3 py-2.5 text-right font-semibold">Value</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Code / AI</th>
                     <th className="px-3 py-2.5 font-semibold">Status</th>
                     <th className="px-5 py-2.5 text-right font-semibold">Expected</th>
                   </tr>
@@ -161,6 +163,9 @@ export default function RunDetailPage() {
                         {number(po.quantity)}
                       </td>
                       <td className="num px-3 py-3 text-right text-[12px]">{etb(po.totalEtb)}</td>
+                      <td className="px-3 py-3 text-right">
+                        <PlanCell po={po} />
+                      </td>
                       <td className="px-3 py-3">
                         <OrderStatusBadge status={po.status} />
                       </td>
@@ -206,5 +211,62 @@ export default function RunDetailPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+/**
+ * Compact comparison for the run table: the code quantity, the AI quantity and
+ * the gap. The chosen side is emphasised so the scan reads at a glance.
+ */
+function PlanCell({ po }: { po: PurchaseOrder }) {
+  const options = parsePlanOptions(po.planOptions);
+  const code = options.find((option) => option.path === 'code');
+  const ai = options.find((option) => option.path === 'ai');
+
+  if (!code) {
+    return <span className="text-[11px] text-slate-300">-</span>;
+  }
+
+  if (!ai) {
+    return (
+      <span className="text-[11px] text-slate-500">
+        {number(code.quantity)}
+        <span className="ml-1 text-[9px] uppercase tracking-wider text-slate-400">
+          same
+        </span>
+      </span>
+    );
+  }
+
+  const gap = ai.quantity - code.quantity;
+
+  return (
+    <span className="inline-flex items-baseline gap-1 text-[11px]">
+      <span
+        className={
+          po.chosenPath === 'code'
+            ? 'font-semibold text-emerald-700'
+            : 'text-slate-500'
+        }
+      >
+        {number(code.quantity)}
+      </span>
+      <span className="text-slate-300">/</span>
+      <span
+        className={
+          po.chosenPath === 'ai'
+            ? 'font-semibold text-emerald-700'
+            : 'text-slate-500'
+        }
+      >
+        {number(ai.quantity)}
+      </span>
+      {gap !== 0 && (
+        <span className="ml-1 text-[9px] text-amber-600">
+          {gap > 0 ? '+' : '-'}
+          {number(Math.abs(gap))}
+        </span>
+      )}
+    </span>
   );
 }

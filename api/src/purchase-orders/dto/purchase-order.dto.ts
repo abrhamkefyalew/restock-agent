@@ -48,3 +48,14 @@ export class RejectPurchaseOrderDto {
   @MaxLength(500)
   reason!: string;
 }
+
+export class ChoosePathDto {
+  @IsIn(['code', 'ai'])
+  path!: 'code' | 'ai';
+
+  /** Optional note, stored as the chooser on the audit row. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  actor?: string;
+}

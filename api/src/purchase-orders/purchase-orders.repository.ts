@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { dateOnly, newPoId } from '../domain/ids';
 import { num, str } from '../domain/parse';
 import {
+  DecisionPath,
   PurchaseOrder,
   PurchaseOrderItem,
   PurchaseOrderStatus,
@@ -162,6 +163,10 @@ function mapRow(row: Record<string, string>): PurchaseOrder {
     providerMessageId: str(row.provider_message_id) || null,
     confirmedQty: str(row.confirmed_qty) === '' ? null : num(row.confirmed_qty),
     decisionTrace: str(row.decision_trace) || undefined,
+    planOptions: str(row.plan_options) || undefined,
+    chosenPath: (str(row.chosen_path) as DecisionPath) || null,
+    chosenBy: str(row.chosen_by) || null,
+    chosenAt: str(row.chosen_at) || null,
   };
 }
 
@@ -191,6 +196,10 @@ function poToRow(po: PurchaseOrder): Record<string, string> {
     provider_message_id: po.providerMessageId ?? '',
     confirmed_qty: po.confirmedQty === null || po.confirmedQty === undefined ? '' : String(po.confirmedQty),
     decision_trace: po.decisionTrace ?? '',
+    plan_options: po.planOptions ?? '',
+    chosen_path: po.chosenPath ?? '',
+    chosen_by: po.chosenBy ?? '',
+    chosen_at: po.chosenAt ?? '',
   };
 }
 

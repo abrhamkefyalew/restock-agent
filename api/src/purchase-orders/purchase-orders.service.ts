@@ -6,10 +6,22 @@ import {
 } from '@nestjs/common';
 import { CalendarService } from '../calendar/calendar.service';
 import { ActivityService } from '../activity/activity.service';
-import { PurchaseOrder, PurchaseOrderStatus } from '../domain/types';
-import { InventoryRepository } from '../inventory/inventory.repository';
+import { PurchaseOrder, PurchaseOrderStatus, DecisionPath, PlanOption } from '../domain/types';
+import { num, str } from '../domain/parse';
+import { InventoryRepository, TAB } from '../inventory/inventory.repository';
 import { MailerService } from '../mailer/mailer.service';
+import { SheetsService } from '../sheets/sheets.service';
+import { toObjects } from '../sheets/table';
 import { PurchaseOrdersRepository } from './purchase-orders.repository';
+
+/** Category budget position after a plan is applied. */
+export interface BudgetCheck {
+  category: string;
+  budgetEtb: number | null;
+  spentEtb: number;
+  overByEtb: number;
+  withinBudget: boolean;
+}
 
 @Injectable()
 export class PurchaseOrdersService {
@@ -21,6 +33,7 @@ export class PurchaseOrdersService {
     private readonly mailer: MailerService,
     private readonly calendar: CalendarService,
     private readonly activity: ActivityService,
+    private readonly sheets: SheetsService,
   ) {}
 
   list(options: { status?: PurchaseOrderStatus; limit?: number }) {
@@ -33,6 +46,136 @@ export class PurchaseOrdersService {
 
   byRun(runId: string) {
     return this.repo.byRun(runId);
+  }
+
+  /**
+   * Applies one of the two stored plans to the draft.
+   *
+   * Append-only by design: the chosen option is copied onto the order, the
+   * rejected option stays inside plan_options, and an activity row records who
+   * chose what and when. Re-choosing is allowed until approval and appends a
+   * new row rather than erasing the previous choice.
+   */
+  async choose(
+    poId: string,
+    path: DecisionPath,
+    actor?: string,
+  ): Promise<{ po: PurchaseOrder; budget: BudgetCheck }> {
+    const { po } = await this.repo.findWithRow(poId);
+
+    if (po.status !== 'pending_approval') {
+      throw new ConflictException(
+        `a plan can only be chosen before approval, this order is ${po.status}`,
+      );
+    }
+
+    const options = parsePlanOptions(po.planOptions);
+    const option = options.find((candidate) => candidate.path === path);
+    if (!option) {
+      throw new ConflictException(
+        path === 'ai'
+          ? 'the model did not propose a different plan for this order'
+          : 'this order has no stored code plan',
+      );
+    }
+
+    const updated = await this.repo.update(poId, {
+      quantity: option.quantity,
+      priority: option.priority,
+      supplierId: option.supplierId,
+      supplierName: option.supplierName,
+      unitCostEtb: option.unitCostEtb,
+      totalEtb: option.totalEtb,
+      rationale: option.rationale,
+      expectedDelivery: option.expectedDelivery,
+      emailSubject: option.emailSubject,
+      emailBody: option.emailBody,
+      chosenPath: option.path,
+      chosenBy: actor?.trim() || 'human',
+      chosenAt: new Date().toISOString(),
+    });
+
+    // A bigger plan spends more of a shared category budget, so the position is
+    // recomputed after the choice rather than trusted from draft time.
+    const budget = await this.budgetCheck(updated);
+    if (!budget.withinBudget) {
+      await this.activity.log(
+        'human',
+        'po.budget_over',
+        'purchase_order',
+        poId,
+        `${budget.category} is over budget by ${budget.overByEtb} ETB after choosing the ${option.path} plan (${budget.spentEtb} spent of ${budget.budgetEtb}).`,
+      );
+    }
+
+    await this.activity.log(
+      'human',
+      'po.path_chosen',
+      'purchase_order',
+      poId,
+      `${option.path} plan chosen by ${actor?.trim() || 'human'}: ${option.quantity} units, ${option.totalEtb} ETB, ${option.supplierName}`,
+    );
+
+    return { po: updated, budget };
+  }
+
+  /**
+   * Compares the category spend for the run against the category budget.
+   *
+   * The agent already allocates within budget at draft time, so this only moves
+   * when a human picks the larger AI plan. It is a warning, not a block: the
+   * person who chose the plan is allowed to accept the overspend, and the
+   * activity log records it.
+   */
+  private async budgetCheck(po: PurchaseOrder): Promise<BudgetCheck> {
+    const [orders, rows, budgetTable] = await Promise.all([
+      this.repo.byRun(po.runId),
+      this.inventory.listInventory(),
+      this.sheets.readTable(TAB.budgets),
+    ]);
+
+    const categoryBySku = new Map(
+      rows.map((row) => [row.sku.toUpperCase(), row.category]),
+    );
+    const category = categoryBySku.get(po.sku.toUpperCase()) ?? 'Uncategorised';
+
+    const budgets = toObjects(budgetTable)
+      .filter((row) => str(row.category) !== '')
+      .map((row) => ({
+        category: str(row.category),
+        budgetEtb: num(row.budget_etb),
+      }));
+    const budget = budgets.find(
+      (entry) => entry.category.toLowerCase() === category.toLowerCase(),
+    );
+
+    const spentEtb = orders
+      .filter(
+        (order) =>
+          order.status !== 'rejected' &&
+          order.status !== 'failed' &&
+          categoryBySku.get(order.sku.toUpperCase()) === category,
+      )
+      .reduce((sum, order) => sum + order.totalEtb, 0);
+
+    if (!budget) {
+      return {
+        category,
+        budgetEtb: null,
+        spentEtb,
+        overByEtb: 0,
+        withinBudget: true,
+      };
+    }
+
+    const overByEtb = Math.max(0, Math.round((spentEtb - budget.budgetEtb) * 100) / 100);
+    return {
+      category,
+      budgetEtb: budget.budgetEtb,
+      spentEtb,
+      overByEtb,
+      withinBudget: overByEtb === 0,
+    };
   }
 
   async emailPreview(poId: string) {
@@ -59,6 +202,14 @@ export class PurchaseOrdersService {
     if (po.status === 'sent' || po.status === 'delivered') return po;
     if (po.status === 'rejected') {
       throw new ConflictException('this purchase order was rejected');
+    }
+
+    // A draft that carries both plans must have an explicit choice first, so
+    // the audit trail never shows an order approved on an unchosen plan.
+    if (po.planOptions && !po.chosenPath) {
+      throw new ConflictException(
+        'choose the code plan or the AI plan before approving this order',
+      );
     }
 
     const suppliers = await this.inventory.supplierMap();
@@ -193,5 +344,20 @@ export class PurchaseOrdersService {
         .filter(Boolean)
         .join(' '),
     );
+  }
+}
+
+/**
+ * Reads the stored plan options. A draft from before the comparison feature
+ * has no column, and a corrupt value must not break the order screen, so both
+ * cases return an empty list and the UI falls back to a single plan.
+ */
+function parsePlanOptions(raw?: string): PlanOption[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as PlanOption[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
 }

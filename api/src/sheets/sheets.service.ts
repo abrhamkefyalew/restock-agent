@@ -273,6 +273,40 @@ export class SheetsService implements OnModuleInit {
   }
 
   /**
+   * Extends a tab's header row with any missing column names.
+   *
+   * Only the header row is written, so an existing demo sheet keeps every data
+   * row. Safe to call repeatedly: once the columns exist it writes nothing.
+   */
+  async ensureColumns(
+    tab: string,
+    columns: string[],
+  ): Promise<{ added: string[]; present: string[] }> {
+    const table = await this.readTable(tab);
+    const header = table.header.map((value) => String(value).trim());
+    if (header.length === 0) {
+      throw new Error(`tab ${tab} has no header row`);
+    }
+
+    const added = columns.filter((column) => !header.includes(column));
+    const present = columns.filter((column) => header.includes(column));
+    if (added.length === 0) return { added, present };
+
+    const start = header.length + 1;
+    const end = start + added.length - 1;
+    this.invalidate(tab);
+    await this.client.spreadsheets.values.update({
+      spreadsheetId: this.spreadsheetId,
+      range: `${tab}!${columnLetter(start)}1:${columnLetter(end)}1`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [added] },
+    });
+    this.invalidate(tab);
+
+    return { added, present };
+  }
+
+  /**
    * Clears every data row while keeping the header. Used by the learning-loop
    * reset so the tab shape stays valid.
    */
