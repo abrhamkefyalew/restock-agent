@@ -371,6 +371,18 @@ export class AgentService {
             ? allocations
             : aiPlan.allocations
           : [];
+        // The model's plan gets its own trace, stored beside the code trace.
+        // It is built from the same forecast and supplier candidates, so the
+        // two traces can be read side by side without recomputing anything.
+        const aiTraceJson = aiPlan
+          ? aiTraceFrom(
+              aiPlan,
+              Number.isFinite(decision.quantity) && decision.quantity > 0
+                ? Math.ceil(decision.quantity)
+                : null,
+              aiAllocations,
+            )
+          : '';
         const aiEmail =
           aiPlan && aiAllocations.length > 0
             ? emailFor(
@@ -431,6 +443,7 @@ export class AgentService {
             calendarEventId: null,
             providerMessageId: null,
             decisionTrace: traceJson,
+            aiDecisionTrace: aiTraceJson || undefined,
             // Both plans are written once and never rewritten. The rejected
             // option stays readable, so the audit trail shows what was not
             // chosen and how far apart the two plans were.
@@ -705,6 +718,7 @@ export class AgentService {
           : null;
 
       let aiOption: PlanOption | null = null;
+      let aiTrace: string | undefined;
       if (proposedQty !== null && proposedQty !== po.quantity) {
         const aiPlan = planSku({
           item: raw,
@@ -738,6 +752,7 @@ export class AgentService {
             ),
             decision.rationale,
           );
+          aiTrace = aiTraceFrom(aiPlan, proposedQty, aiPlan.allocations);
         }
       }
 
@@ -747,9 +762,10 @@ export class AgentService {
             (option): option is PlanOption => option !== null,
           ),
         ).slice(0, 20_000),
-        chosenPath: null,
-        chosenBy: null,
-        chosenAt: null,
+        // A choice is append-only. Rebuilding a comparison must not erase who
+        // chose what, or the audit trail would lose a decision the customer
+        // already made.
+        aiDecisionTrace: aiTrace ?? '',
       });
       updated.push(po.poId);
     }
@@ -876,6 +892,38 @@ function emailFor(
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * Adds the model's asked quantity to its own trace. The engine records the
+ * executable quantity after the supplier filters and clamps, so without this
+ * step the AI trace would show the legal number and hide the gap between what
+ * the model asked for and what it can actually order.
+ */
+function aiTraceFrom(
+  plan: SkuPlan,
+  proposedQuantity: number | null,
+  allocations: SourcingAllocation[],
+): string {
+  const steps = [...plan.trace.steps];
+  if (proposedQuantity !== null) {
+    const step = {
+      id: 'model-proposal',
+      title: 'Model proposal',
+      detail: `The model asked for ${proposedQuantity} units. Available supplier capacity and pack rounding produced an executable quantity of ${plan.quantity} units. The guardrail step below then keeps or trims that number.`,
+      metrics: {
+        proposedQuantity,
+        executableQuantity: plan.quantity,
+      },
+    };
+    const guardrailAt = steps.findIndex((entry) => entry.id === 'guardrails');
+    steps.splice(guardrailAt === -1 ? steps.length : guardrailAt, 0, step);
+  }
+  return JSON.stringify({
+    ...plan.trace,
+    steps,
+    allocations,
+  }).slice(0, 45_000);
+}
 
 /**
  * Flattens one already-guardrailed plan into the shape the comparison card
