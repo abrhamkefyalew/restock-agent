@@ -1263,7 +1263,7 @@ export interface components {
             /** @description Both candidate plans as JSON, written once at draft time */
             planOptions?: string;
             /** @enum {string} */
-            chosenPath?: "code" | "ai" | null;
+            chosenPath?: "code" | "ai" | "ai-retry" | null;
             chosenBy?: string | null;
             chosenAt?: string | null;
         };

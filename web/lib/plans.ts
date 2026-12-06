@@ -5,7 +5,7 @@
  * only turns the stored JSON into something the UI can compare.
  */
 export interface PlanOption {
-  path: 'code' | 'ai';
+  path: 'code' | 'ai' | 'ai-retry';
   quantity: number;
   priority: 'urgent' | 'high' | 'normal';
   supplierId: string;
@@ -21,6 +21,8 @@ export interface PlanOption {
   emailSubject: string;
   emailBody: string;
   expectedDelivery: string;
+  /** Only on an `ai-retry` option: the model's note on why it moved. */
+  revision?: { note: string; at: string };
 }
 
 export function parsePlanOptions(raw?: string): PlanOption[] {
