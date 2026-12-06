@@ -73,9 +73,11 @@ export class PurchaseOrdersService {
     const option = options.find((candidate) => candidate.path === path);
     if (!option) {
       throw new ConflictException(
-        path === 'ai'
-          ? 'the model did not propose a different plan for this order'
-          : 'this order has no stored code plan',
+        path === 'code'
+          ? 'this order has no stored code plan'
+          : path === 'ai'
+            ? 'the model did not propose a different plan for this order'
+            : 'the model has not been asked again for this order',
       );
     }
 

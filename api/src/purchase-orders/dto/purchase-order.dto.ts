@@ -50,8 +50,8 @@ export class RejectPurchaseOrderDto {
 }
 
 export class ChoosePathDto {
-  @IsIn(['code', 'ai'])
-  path!: 'code' | 'ai';
+  @IsIn(['code', 'ai', 'ai-retry'])
+  path!: 'code' | 'ai' | 'ai-retry';
 
   /** Optional note, stored as the chooser on the audit row. */
   @IsOptional()
