@@ -25,6 +25,57 @@ export interface GeminiResult {
   attempts: string[];
 }
 
+/** Everything the warehouse knows when a human challenges the model's number. */
+export interface ChallengeInput {
+  item: InventoryItemView;
+  forecast: {
+    dailyDemand: number;
+    leadTimeDemand: number;
+    safetyStock: number;
+    reorderPoint: number;
+    daysOfCover: number;
+    stockoutRisk: number;
+  };
+  onOrder: number;
+  code: {
+    quantity: number;
+    totalEtb: number;
+    supplierName: string;
+    guardrailNotes: string[];
+  };
+  firstAsk: {
+    quantity: number | null;
+    executable: number;
+    rationale: string;
+  } | null;
+  quotes: Array<{
+    supplierName: string;
+    landedCostEtb: number;
+    leadTimeDays: number;
+    moq: number;
+    packSize: number;
+    availableQty: number;
+    reliabilityScore: number;
+  }>;
+  budget: {
+    category: string;
+    budgetEtb: number;
+    requestedEtb: number;
+    status: string;
+  } | null;
+  ceilingEtb: number;
+  maxCoverDays: number;
+}
+
+export interface ChallengeResult {
+  decision: AgentDecision;
+  /** The model's own explanation of why its number changed or stood. */
+  revisionNote: string;
+  model: string;
+  usage: GeminiUsage;
+  attempts: string[];
+}
+
 @Injectable()
 export class GeminiService {
   private readonly logger = new Logger(GeminiService.name);
@@ -34,10 +85,46 @@ export class GeminiService {
   async plan(
     items: InventoryItemView[],
   ): Promise<GeminiResult> {
+    const result = await this.generate(buildPrompt(items), SYSTEM_PROMPT);
+    return {
+      decisions: parseDecisions(result.text, items),
+      model: result.model,
+      usage: result.usage,
+      attempts: result.attempts,
+    };
+  }
+
+  /**
+   * Second opinion on one SKU.
+   *
+   * The first pass only sees the baseline quantity, so it anchors on the
+   * 20-day display target. This call carries the warehouse arithmetic, the
+   * code plan that follows it, the supplier capacity and the budget position,
+   * and asks the model to either defend its number or converge on the code.
+   */
+  async reconsider(input: ChallengeInput): Promise<ChallengeResult> {
+    const result = await this.generate(
+      buildChallengePrompt(input),
+      CHALLENGE_SYSTEM_PROMPT,
+    );
+    const parsed = parseSingleDecision(result.text, input.item.sku);
+    return {
+      decision: parsed.decision,
+      revisionNote: parsed.revisionNote,
+      model: result.model,
+      usage: result.usage,
+      attempts: result.attempts,
+    };
+  }
+
+  /** Runs the primary model, then the fallback, and returns the first answer. */
+  private async generate(
+    prompt: string,
+    systemPrompt: string,
+  ): Promise<{ text: string; model: string; usage: GeminiUsage; attempts: string[] }> {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) throw new GeminiUnavailableError('GEMINI_API_KEY is not set');
 
-    const prompt = buildPrompt(items);
     const models = [this.settings.primaryModel, this.settings.fallbackModel];
     const attempts: string[] = [];
     const errors: string[] = [];
@@ -56,10 +143,11 @@ export class GeminiService {
             apiKey,
             prompt,
             Math.min(CALL_TIMEOUT_MS, remaining),
+            systemPrompt,
           );
           attempts.push(`${model} ok`);
           return {
-            decisions: parseDecisions(result.text, items),
+            text: result.text,
             model,
             usage: result.usage,
             attempts,
@@ -86,6 +174,7 @@ export class GeminiService {
     apiKey: string,
     prompt: string,
     timeoutMs: number,
+    systemPrompt = SYSTEM_PROMPT,
   ): Promise<{ text: string; usage: GeminiUsage }> {
     const url = `${ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
@@ -95,7 +184,7 @@ export class GeminiService {
       signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: SYSTEM_PROMPT }],
+          parts: [{ text: systemPrompt }],
         },
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
@@ -263,3 +352,110 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** One call can take 20s; the whole Gemini phase never exceeds this. */
 const CALL_TIMEOUT_MS = 20_000;
 const TOTAL_BUDGET_MS = 45_000;
+
+export const CHALLENGE_SYSTEM_PROMPT = `You are the planning module of a retail restock agent for an Ethiopian e-commerce warehouse.
+
+A warehouse planner is questioning the quantity you proposed on an earlier pass. You are given the numbers the warehouse actually holds: forecast demand, lead time, safety stock, reorder point, stock already on order, supplier capacity, MOQ, pack size, spend ceiling and the category budget. You are also given the executable plan the deterministic engine built from those same numbers.
+
+Decide the quantity you would defend now.
+
+Rules:
+- The deterministic plan already covers lead-time demand plus safety stock, net of stock on hand and stock on order. If you cannot name a specific risk it ignores, return its quantity.
+- If you keep a larger number, the extra units must map to a stated risk, not to a display target.
+- Never propose less than the supplier MOQ. Prefer whole pack multiples. Never exceed available supplier capacity or the spend ceiling.
+- revisionNote is one or two sentences for the planner. Say what changed your number, or what risk makes your larger number worth the money.
+- rationale is one or two plain sentences for a warehouse manager.
+- priority must be "urgent", "high" or "normal".
+- emailSubject is under 90 characters and contains no digits. emailBody is plain text, 4-7 short lines, professional, no markdown, no invented prices or delivery dates, and NO digits at all.
+- Return JSON only, matching:
+{"quantity":66,"priority":"urgent","rationale":"...","revisionNote":"...","emailSubject":"...","emailBody":"..."}`;
+
+export function buildChallengePrompt(input: ChallengeInput): string {
+  const payload = {
+    sku: input.item.sku,
+    name: input.item.name,
+    category: input.item.category,
+    riskStatus: input.item.status,
+    onHand: input.item.onHand,
+    onOrder: input.onOrder,
+    unitCostEtb: input.item.unitCostEtb,
+    forecast: {
+      ...input.forecast,
+      stockoutRiskPct: Math.round(input.forecast.stockoutRisk * 100),
+      daysOfCover: Number.isFinite(input.forecast.daysOfCover)
+        ? input.forecast.daysOfCover
+        : null,
+    },
+    deterministicPlan: input.code,
+    yourEarlierAnswer: input.firstAsk,
+    supplierQuotes: input.quotes,
+    budget: input.budget,
+    limits: {
+      poCeilingEtb: input.ceilingEtb,
+      maxCoverDays: input.maxCoverDays,
+      packSize: input.item.packSize,
+      moq: input.item.moq,
+    },
+  };
+
+  return `Re-check your quantity for this SKU. The planner says your number does not match the warehouse arithmetic.\n\n${JSON.stringify(payload, null, 2)}`;
+}
+
+function parseSingleDecision(
+  raw: string,
+  sku: string,
+): { decision: AgentDecision; revisionNote: string } {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?/i, '')
+    .replace(/```$/, '')
+    .trim();
+
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start === -1 || end === -1) {
+    throw new GeminiUnavailableError('model did not return a JSON object');
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new GeminiUnavailableError(`model returned invalid JSON: ${message}`);
+  }
+
+  // Accept either a bare decision or the batch shape with one entry.
+  const entry =
+    parsed.decisions && Array.isArray(parsed.decisions)
+      ? ((parsed.decisions as Array<Record<string, unknown>>)[0] ?? {})
+      : parsed;
+
+  const quantity = Number(entry.quantity);
+  const priority = String(entry.priority ?? '').toLowerCase() as Priority;
+  const rationale = String(entry.rationale ?? '').trim();
+  const emailSubject = String(entry.emailSubject ?? '').trim();
+  const emailBody = String(entry.emailBody ?? '').trim();
+  const revisionNote = String(entry.revisionNote ?? '').trim();
+
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new GeminiUnavailableError('model returned no usable quantity');
+  }
+  if (!rationale || !emailSubject || !emailBody) {
+    throw new GeminiUnavailableError('model returned an incomplete decision');
+  }
+
+  return {
+    decision: {
+      sku: sku.toUpperCase(),
+      quantity,
+      priority: PRIORITIES.includes(priority) ? priority : 'normal',
+      rationale,
+      emailSubject,
+      emailBody,
+    },
+    revisionNote:
+      revisionNote ||
+      'The model did not explain the change, so the executable quantity is shown as stored.',
+  };
+}
