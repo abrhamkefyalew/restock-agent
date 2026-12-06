@@ -83,7 +83,8 @@ export function PlanCompareBoard({
       scoped.flatMap((po) => {
         const options = parsePlanOptions(po.planOptions);
         const code = options.find((option) => option.path === 'code');
-        const ai = options.find((option) => option.path === 'ai');
+        const revised = options.find((option) => option.path === 'ai-retry');
+        const ai = revised ?? options.find((option) => option.path === 'ai');
         return code && ai ? [{ po, code, ai }] : [];
       }),
     [scoped],
@@ -119,7 +120,10 @@ export function PlanCompareBoard({
   const totals = useMemo(() => {
     const sum = (pick: (row: Row) => number) =>
       comparable.reduce((total, row) => total + pick(row), 0);
-    const chosen = comparable.filter((row) => row.po.chosenPath === 'ai').length;
+    const chosen = comparable.filter(
+      (row) =>
+        row.po.chosenPath === 'ai' || row.po.chosenPath === 'ai-retry',
+    ).length;
     return {
       codeUnits: sum((row) => row.code.quantity),
       aiUnits: sum((row) => row.ai.quantity),
@@ -335,6 +339,14 @@ export function PlanCompareBoard({
                       </td>
                       <td className="num px-3 py-2.5 text-right font-medium">
                         {number(row.ai.quantity)}
+                        {row.ai.path === 'ai-retry' && (
+                          <span
+                            title="The model was asked again and this is its revised answer"
+                            className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-wider text-amber-700"
+                          >
+                            revised
+                          </span>
+                        )}
                       </td>
                       <td
                         className={`num px-3 py-2.5 text-right font-semibold ${
@@ -497,10 +509,10 @@ function Legend({ label, value, tone }: { label: string; value: number; tone: st
 }
 
 function ChoicePill({ chosen }: { chosen?: string | null }) {
-  if (chosen === 'ai') {
+  if (chosen === 'ai' || chosen === 'ai-retry') {
     return (
       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-700">
-        AI
+        {chosen === 'ai-retry' ? 'AI revised' : 'AI'}
       </span>
     );
   }
