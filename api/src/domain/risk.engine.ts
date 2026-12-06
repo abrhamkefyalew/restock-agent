@@ -56,6 +56,7 @@ export function assessRisk(item: InventoryRow, opts: AssessOptions): RiskAssessm
     category: item.category,
     supplierId: item.supplierId,
     onHand: item.onHand,
+    onOrder: Math.max(0, item.onOrder ?? 0),
     avgDailySales: item.avgDailySales,
     leadTimeDays: item.leadTimeDays,
     daysOfCover: cover,

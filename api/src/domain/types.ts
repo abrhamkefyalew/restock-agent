@@ -43,6 +43,8 @@ export interface RiskAssessment {
   category: string;
   supplierId: string;
   onHand: number;
+  /** Stock already on an open purchase order. Optional on older seed rows. */
+  onOrder?: number;
   avgDailySales: number;
   leadTimeDays: number;
   daysOfCover: number;
