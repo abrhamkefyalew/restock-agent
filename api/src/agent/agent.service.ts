@@ -798,6 +798,218 @@ export class AgentService {
     return { updated, skipped };
   }
 
+  /**
+   * Asks the model to re-decide one draft after a human says its number does
+   * not match the warehouse arithmetic.
+   *
+   * The first pass anchors on the baseline quantity, so this call carries the
+   * lead-time arithmetic, the code plan built from it, stock on order, supplier
+   * capacity, the spend ceiling and the category budget. The answer is priced
+   * through the same `planSku` guardrails and appended as a third option.
+   *
+   * Nothing is overwritten: the code plan and the first AI plan stay in the
+   * cell, so the revision is readable beside the two plans it came from. The
+   * revision carries the model's own note instead of a second full trace,
+   * because the forecast and candidates are identical to the first AI plan.
+   */
+  async rechallenge(poId: string): Promise<{
+    po: PurchaseOrder;
+    option: PlanOption;
+    model: string;
+  }> {
+    const po = await this.orders.find(poId);
+    if (po.status !== 'pending_approval') {
+      throw new ConflictException(
+        `the model can only be asked again before approval, this order is ${po.status}`,
+      );
+    }
+
+    const options = parseStoredOptions(po.planOptions);
+    const code = options.find((option) => option.path === 'code');
+    const ai = options.find((option) => option.path === 'ai');
+    if (!code || !ai) {
+      throw new ConflictException(
+        'this draft needs a code plan and an AI plan before the model can be asked again',
+      );
+    }
+    if (options.some((option) => option.path === 'ai-retry')) {
+      throw new ConflictException(
+        'the model has already been asked again for this draft; choose one of the stored plans',
+      );
+    }
+
+    const startedAt = new Date();
+    const g = this.settings.guardrails;
+    const planSettings: PlanSettings = {
+      safetyStockDays: g.safetyStockDays,
+      reviewWindowDays: g.reviewWindowDays,
+      maxCoverDays: g.maxCoverDays,
+      poCeilingEtb: g.poCeilingEtb,
+      serviceLevelZ: 1.65,
+      splitSavingThresholdPct: 4,
+      maxSuppliersPerSku: 2,
+    };
+
+    const [rawRows, view, quotes, demand, suppliers, budgets] = await Promise.all([
+      this.inventory.rawAll(),
+      this.inventory.list({ risk: 'all' }),
+      this.procurement.listQuotes(),
+      this.procurement.listDemand(),
+      this.inventoryRepo.listSuppliers(),
+      this.procurement.listBudgets(),
+    ]);
+
+    const raw = rawRows.find(
+      (row) => row.sku.toUpperCase() === po.sku.toUpperCase(),
+    );
+    const item = view.items.find(
+      (entry) => entry.sku.toUpperCase() === po.sku.toUpperCase(),
+    );
+    if (!raw || !item) {
+      throw new ConflictException(
+        `inventory row for ${po.sku} is not readable right now`,
+      );
+    }
+
+    const skuQuotes = quotes.filter(
+      (quote) => quote.sku.toUpperCase() === po.sku.toUpperCase(),
+    );
+    const history = demand.filter(
+      (point) => point.sku.toUpperCase() === po.sku.toUpperCase(),
+    );
+    const memoryBias = await this.procurement.costBiasFor(item.category);
+
+    const basePlan = planSku({
+      item: raw,
+      quotes: skuQuotes,
+      suppliers,
+      history,
+      memoryBias,
+      settings: planSettings,
+      now: startedAt,
+      traceId: `${po.runId}:${po.sku}:rechallenge`,
+    });
+
+    const supplierNameById = new Map(
+      suppliers.map((supplier) => [supplier.supplierId, supplier.name]),
+    );
+    const budget = budgets.find((entry) => entry.category === item.category);
+
+    const challenge = await this.gemini.reconsider({
+      item,
+      forecast: {
+        dailyDemand: basePlan.forecast.dailyDemand,
+        leadTimeDemand: basePlan.forecast.leadTimeDemand,
+        safetyStock: basePlan.forecast.safetyStock,
+        reorderPoint: basePlan.forecast.reorderPoint,
+        daysOfCover: basePlan.forecast.daysOfCover,
+        stockoutRisk: basePlan.forecast.stockoutRisk,
+      },
+      onOrder: Math.max(0, raw.onOrder ?? 0),
+      code: {
+        quantity: code.quantity,
+        totalEtb: code.totalEtb,
+        supplierName: code.supplierName,
+        guardrailNotes: code.guardrailNotes,
+      },
+      firstAsk: {
+        quantity: ai.proposedQuantity,
+        executable: ai.quantity,
+        rationale: ai.rationale.slice(0, 600),
+      },
+      quotes: skuQuotes.slice(0, 6).map((quote) => ({
+        supplierName:
+          supplierNameById.get(quote.supplierId) ?? quote.supplierId,
+        landedCostEtb:
+          quote.landedCostEtb ??
+          quote.unitCostEtb + (quote.freightPerUnitEtb ?? 0),
+        leadTimeDays: quote.leadTimeDays,
+        moq: quote.moq,
+        packSize: quote.packSize,
+        availableQty: quote.availableQty,
+        reliabilityScore: quote.reliabilityScore,
+      })),
+      budget: budget
+        ? {
+            category: budget.category,
+            budgetEtb: budget.budgetEtb,
+            requestedEtb: code.totalEtb,
+            status: code.totalEtb > budget.budgetEtb ? 'over' : 'inside',
+          }
+        : null,
+      ceilingEtb: planSettings.poCeilingEtb,
+      maxCoverDays: planSettings.maxCoverDays,
+    });
+
+    const proposedQty = Math.ceil(challenge.decision.quantity);
+    const retryPlan = planSku({
+      item: raw,
+      quotes: skuQuotes,
+      suppliers,
+      history,
+      memoryBias,
+      settings: planSettings,
+      now: startedAt,
+      traceId: `${po.runId}:${po.sku}:retry`,
+      quantityOverride: proposedQty,
+    });
+
+    if (retryPlan.action !== 'order' || retryPlan.allocations.length === 0) {
+      throw new ConflictException(
+        `the revised quantity did not produce a legal order: ${
+          retryPlan.guardrailNotes.join('; ') || 'no eligible supplier quote'
+        }`,
+      );
+    }
+
+    const allocations = retryPlan.allocations;
+    const email = emailFor(
+      item,
+      allocations[0],
+      challenge.decision,
+      startedAt,
+      allocations.length === 1,
+    );
+    const option = optionFrom(
+      'ai-retry',
+      retryPlan,
+      allocations,
+      challenge.decision.priority,
+      item.onHand,
+      proposedQty,
+      email,
+      challenge.decision.rationale,
+    );
+    option.revision = {
+      note: challenge.revisionNote.slice(0, 600),
+      at: startedAt.toISOString(),
+    };
+
+    const planOptions = JSON.stringify([...options, option]);
+    if (planOptions.length > 20_000) {
+      throw new ConflictException(
+        'the stored comparison is full; choose one of the two plans already on this draft',
+      );
+    }
+
+    const updated = await this.orders.update(poId, { planOptions });
+    await this.activity.log(
+      'human',
+      'po.rechallenged',
+      'purchase_order',
+      poId,
+      `The model was asked again and ${
+        proposedQty === ai.proposedQuantity
+          ? `kept its ${proposedQty} unit ask`
+          : `moved from ${
+              ai.proposedQuantity === null ? 'no ask' : `${ai.proposedQuantity} units`
+            } to ${proposedQty} units`
+      }, executable as ${option.quantity} units for ${option.totalEtb} ETB.`,
+    );
+
+    return { po: updated, option, model: challenge.model };
+  }
+
   private async decide(items: InventoryItemView[]): Promise<{
     decisions: Map<string, AgentDecision>;
     model: string;
@@ -948,6 +1160,20 @@ function aiTraceFrom(
     steps,
     allocations,
   }).slice(0, 45_000);
+}
+
+/**
+ * Reads the stored plan options for a draft. A corrupt cell must not break the
+ * comparison screen, so it reads as no plans rather than throwing.
+ */
+function parseStoredOptions(raw?: string): PlanOption[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as PlanOption[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 /**

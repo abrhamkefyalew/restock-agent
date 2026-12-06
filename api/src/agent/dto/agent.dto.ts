@@ -19,6 +19,12 @@ export class RebuildOptionsDto {
   force?: boolean;
 }
 
+export class RechallengeDto {
+  /** The pending draft whose AI plan the planner is questioning. */
+  @IsString()
+  poId!: string;
+}
+
 export class RunListQueryDto {
   @IsOptional()
   @Type(() => Number)
