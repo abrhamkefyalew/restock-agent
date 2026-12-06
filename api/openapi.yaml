@@ -114,6 +114,42 @@ paths:
         '409':
           description: A scan is already running
 
+  /api/agent/rechallenge:
+    post:
+      tags: [agent]
+      summary: Ask the model to defend or revise one draft's AI plan
+      description: |
+        Carries the warehouse arithmetic, the code plan, stock on order, the
+        supplier quotes, the spend ceiling and the category budget into a second
+        model call. The answer is priced through the same guardrails and appended
+        as an `ai-retry` option. The code plan and the first AI plan stay in
+        `planOptions`, and nothing is chosen or sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [poId]
+              properties:
+                poId: { type: string }
+      responses:
+        '201':
+          description: The revised option, appended to the draft
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [po, option, model]
+                properties:
+                  po: { $ref: '#/components/schemas/PurchaseOrder' }
+                  option:
+                    type: object
+                    description: The stored `ai-retry` plan
+                  model: { type: string }
+        '409':
+          description: The draft is not pending, lacks both plans, or was already rechallenged
+
   /api/agent/runs:
     get:
       tags: [agent]
@@ -773,7 +809,7 @@ components:
           description: Serialised code and AI plans as stored in the sheet
         chosenPath:
           type: [string, 'null']
-          enum: [code, ai, null]
+          enum: [code, ai, ai-retry, null]
           description: Which plan the human chose, null until somebody chooses
         chosenBy: { type: [string, 'null'] }
         chosenAt: { type: [string, 'null'], format: date-time }
