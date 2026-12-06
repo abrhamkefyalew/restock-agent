@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { RiskBadge } from '@/components/Badges';
 import { RunAgentButton } from '@/components/RunAgentButton';
@@ -28,6 +28,19 @@ export default function DashboardPage() {
     '/api/purchase-orders?status=pending_approval&limit=100',
   );
   const runs = useApi<Run[]>('/api/agent/runs?limit=1');
+  // The server runs in UTC and the browser runs in local time, so formatting
+  // "today" during hydration can produce two different dates. Render it only
+  // after mount to keep the first client render identical to the server one.
+  const [today, setToday] = useState('');
+  useEffect(() => {
+    setToday(
+      new Intl.DateTimeFormat('en-GB', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+      }).format(new Date()),
+    );
+  }, []);
 
   const items = inventory.data?.items ?? [];
   const summary = inventory.data?.summary;
@@ -88,11 +101,7 @@ export default function DashboardPage() {
         actions={
           <>
             <span className="hidden rounded-lg border border-line bg-white px-3 py-2 text-[11px] text-slate-500 sm:block">
-              {new Intl.DateTimeFormat('en-GB', {
-                weekday: 'short',
-                day: '2-digit',
-                month: 'short',
-              }).format(new Date())}
+              {today}
             </span>
             <RunAgentButton />
           </>
