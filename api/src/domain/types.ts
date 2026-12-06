@@ -72,8 +72,8 @@ export interface InventorySummary {
 
 export type Priority = 'urgent' | 'high' | 'normal';
 
-/** Which of the two plans produced the numbers on a draft. */
-export type DecisionPath = 'code' | 'ai';
+/** Which plan produced the numbers on a draft. */
+export type DecisionPath = 'code' | 'ai' | 'ai-retry';
 
 /**
  * One executable candidate plan for a single SKU.
@@ -102,6 +102,11 @@ export interface PlanOption {
   emailSubject: string;
   emailBody: string;
   expectedDelivery: string;
+  /**
+   * Only on an `ai-retry` option: what the model said when it was asked to
+   * reconsider its own number against the code plan's arithmetic.
+   */
+  revision?: { note: string; at: string };
 }
 
 export type PurchaseOrderStatus =
