@@ -258,7 +258,7 @@ function PlanCell({ po }: { po: PurchaseOrder }) {
       <span className="text-slate-300">/</span>
       <span
         className={
-          po.chosenPath === 'ai'
+          po.chosenPath === 'ai' || po.chosenPath === 'ai-retry'
             ? 'font-semibold text-emerald-700'
             : 'text-slate-500'
         }
