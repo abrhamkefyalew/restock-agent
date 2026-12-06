@@ -153,15 +153,17 @@ export class GeminiService {
   }
 }
 
-const SYSTEM_PROMPT = `You are the planning module of a retail restock agent for an Ethiopian e-commerce warehouse.
+export const SYSTEM_PROMPT = `You are the planning module of a retail restock agent for an Ethiopian e-commerce warehouse.
 
 You are given a list of SKUs the deterministic risk engine has already flagged. You do not decide WHETHER to order - that is settled. You decide HOW MUCH to propose, how urgent it is, why, and what email to send the supplier.
 
 Rules:
-- Base quantity on baselineQuantity. Adjust only with a clear reason (demand trend, lead time, volatility).
+- The order quantity must cover lead-time demand plus safety stock, net of stock on hand and stock already on order. leadTimeTarget is that number, already computed from the warehouse forecast. Start from it.
+- baselineQuantity is a longer display target used on the risk screen, because it includes the review window. It is not an order quantity. Do not copy it.
+- Propose more than leadTimeTarget only when you can name the specific risk the extra units buy down, such as a demand trend, a promotion or a volatile week. Name that risk in the rationale.
 - Never propose less than the supplier MOQ.
 - Prefer whole pack multiples.
-- A downstream guardrail clamps every number, so stay close to the baseline.
+- A downstream guardrail clamps every number, so stay close to leadTimeTarget.
 - rationale is one or two plain sentences written for a warehouse manager. Mention the cover, lead time and the reason for the quantity.
 - priority must be "urgent", "high" or "normal".
 - emailSubject is under 90 characters and contains no digits. emailBody is plain text, 4-7 short lines, professional, no markdown, no invented prices or delivery dates.
@@ -170,18 +172,23 @@ Rules:
 - Return JSON only, matching:
 {"decisions":[{"sku":"SKU-1001","quantity":552,"priority":"urgent","rationale":"...","emailSubject":"...","emailBody":"..."}]}`;
 
-function buildPrompt(items: InventoryItemView[]): string {
+export function buildPrompt(items: InventoryItemView[]): string {
   const payload = items.map((item) => ({
     sku: item.sku,
     name: item.name,
     category: item.category,
     supplier: item.supplierName,
     onHand: item.onHand,
+    onOrder: item.onOrder ?? 0,
     avgDailySales7d: item.avgDailySales,
     leadTimeDays: item.leadTimeDays,
     daysOfCover: Number.isFinite(item.daysOfCover) ? item.daysOfCover : null,
     projectedStockout: item.projectedStockout,
     reorderPoint: item.reorderPoint,
+    leadTimeTarget: Math.max(
+      0,
+      Math.ceil(item.reorderPoint - item.onHand - (item.onOrder ?? 0)),
+    ),
     baselineQuantity: item.baselineQuantity,
     packSize: item.packSize,
     moq: item.moq,
