@@ -415,10 +415,23 @@ export default function ReviewPage() {
                 po={selected}
                 onRebuilt={() => pending.reload()}
                 onChosen={(updated) => {
+                  const plan =
+                    updated.chosenPath === 'code'
+                      ? 'code'
+                      : updated.chosenPath === 'ai-retry'
+                        ? 'revised AI'
+                        : 'AI';
                   setToast({
-                    message: `${updated.poId} now uses the ${
-                      updated.chosenPath === 'ai' ? 'AI' : 'code'
-                    } plan.`,
+                    message: `${updated.poId} now uses the ${plan} plan.`,
+                    tone: 'good',
+                  });
+                  pending.reload();
+                  preview.reload();
+                  trace.reload();
+                }}
+                onRevised={(updated, model) => {
+                  setToast({
+                    message: `${updated.poId}: ${model} was asked again. Its answer is now the third plan; nothing is chosen or sent.`,
                     tone: 'good',
                   });
                   pending.reload();
@@ -474,7 +487,7 @@ export default function ReviewPage() {
                   key={`${selected.poId}:${selected.chosenPath ?? 'none'}`}
                   trace={trace.data.trace}
                   aiTrace={trace.data.aiTrace ?? null}
-                  initialPath={selected.chosenPath === 'ai' ? 'ai' : 'code'}
+                  initialPath={selected.chosenPath === 'code' ? 'code' : 'ai'}
                 />
               ) : trace.loading ? (
                 <Skeleton className="h-64" />
