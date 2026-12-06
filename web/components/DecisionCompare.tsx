@@ -25,16 +25,20 @@ export function DecisionCompare({
   po,
   onChosen,
   onRebuilt,
+  onRevised,
 }: {
   po: PurchaseOrder;
   onChosen?: (updated: PurchaseOrder) => void;
   onRebuilt?: () => void;
+  onRevised?: (updated: PurchaseOrder, model: string) => void;
 }) {
   const options = useMemo(() => parsePlanOptions(po.planOptions), [po.planOptions]);
   const code = options.find((option) => option.path === 'code') ?? null;
   const ai = options.find((option) => option.path === 'ai') ?? null;
-  const [busy, setBusy] = useState<'code' | 'ai' | null>(null);
+  const retry = options.find((option) => option.path === 'ai-retry') ?? null;
+  const [busy, setBusy] = useState<'code' | 'ai' | 'ai-retry' | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [budget, setBudget] = useState<BudgetCheck | null>(null);
 
@@ -53,7 +57,24 @@ export function DecisionCompare({
     }
   }
 
-  async function choose(path: 'code' | 'ai') {
+  async function askAgain() {
+    setAsking(true);
+    setError(null);
+    try {
+      const result = await api.post<{
+        po: PurchaseOrder;
+        option: PlanOption;
+        model: string;
+      }>('/api/agent/rechallenge', { poId: po.poId });
+      onRevised?.(result.po, result.model);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  async function choose(path: 'code' | 'ai' | 'ai-retry') {
     setBusy(path);
     setError(null);
     try {
@@ -124,6 +145,11 @@ export function DecisionCompare({
   const costDelta = ai.totalEtb - code!.totalEtb;
   const coverDelta =
     Math.round((ai.daysOfCoverAfter - code!.daysOfCoverAfter) * 100) / 100;
+  const retryQuantityDelta = retry ? retry.quantity - code!.quantity : 0;
+  const retryCostDelta = retry ? retry.totalEtb - code!.totalEtb : 0;
+  const retryCoverDelta = retry
+    ? Math.round((retry.daysOfCoverAfter - code!.daysOfCoverAfter) * 100) / 100
+    : 0;
 
   return (
     <Card>
@@ -142,15 +168,27 @@ export function DecisionCompare({
             quantity, {signed(costDelta, etb)} on cost, and{' '}
             {signed(coverDelta, (n) => `${n} days`)} of cover.
           </p>
+          {retry && (
+            <p className="mt-1 text-[12px] leading-relaxed text-amber-900">
+              AI after a second look versus code:{' '}
+              {signed(retryQuantityDelta, (n) => `${number(n)} units`)} on quantity,{' '}
+              {signed(retryCostDelta, etb)} on cost, and{' '}
+              {signed(retryCoverDelta, (n) => `${n} days`)} of cover.
+            </p>
+          )}
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div
+          className={`grid gap-3 ${
+            retry ? 'lg:grid-cols-3' : 'sm:grid-cols-2'
+          }`}
+        >
           <PlanColumn
             label="Code plan"
             tone="slate"
             option={code!}
             chosen={po.chosenPath === 'code'}
-            disabled={busy !== null}
+            disabled={busy !== null || asking}
             busy={busy === 'code'}
             onChoose={() => choose('code')}
           />
@@ -159,16 +197,55 @@ export function DecisionCompare({
             tone="emerald"
             option={ai}
             chosen={po.chosenPath === 'ai'}
-            disabled={busy !== null}
+            disabled={busy !== null || asking}
             busy={busy === 'ai'}
             onChoose={() => choose('ai')}
           />
+          {retry && (
+            <PlanColumn
+              label="AI, second look"
+              tone="amber"
+              option={retry}
+              chosen={po.chosenPath === 'ai-retry'}
+              disabled={busy !== null || asking}
+              busy={busy === 'ai-retry'}
+              onChoose={() => choose('ai-retry')}
+            />
+          )}
         </div>
 
         {error && (
           <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
             {error}
           </p>
+        )}
+
+        {po.status === 'pending_approval' && (
+          <div className="rounded-xl border border-line bg-slate-50 px-3.5 py-3">
+            <p className="text-[11px] font-semibold text-slate-700">
+              Does the AI plan look wrong?
+            </p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+              Ask the model once more with the warehouse arithmetic, the code plan,
+              stock on order, the supplier quotes and the budget in front of it. The
+              two stored plans stay, and the answer is added as a third option.
+            </p>
+            {retry ? (
+              <p className="mt-1.5 text-[10px] text-slate-400">
+                The model has already been asked again once for this draft. All three
+                plans stay in the history.
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={askAgain}
+                disabled={asking || busy !== null}
+                className="mt-2 rounded-lg border border-line bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                {asking ? 'Asking the model...' : 'Ask the model again'}
+              </button>
+            )}
+          </div>
         )}
 
         {budget && !budget.withinBudget && (
@@ -211,7 +288,7 @@ function PlanColumn({
   onChoose,
 }: {
   label: string;
-  tone: 'slate' | 'emerald';
+  tone: 'slate' | 'emerald' | 'amber';
   option: PlanOption;
   chosen: boolean;
   disabled: boolean;
@@ -221,7 +298,15 @@ function PlanColumn({
   const accent =
     tone === 'emerald'
       ? 'border-emerald-300 bg-emerald-50/40'
-      : 'border-slate-200 bg-slate-50/60';
+      : tone === 'amber'
+        ? 'border-amber-300 bg-amber-50/50'
+        : 'border-slate-200 bg-slate-50/60';
+  const shortLabel =
+    option.path === 'code'
+      ? 'code'
+      : option.path === 'ai-retry'
+        ? 'revised AI'
+        : 'AI';
 
   return (
     <div
@@ -232,7 +317,7 @@ function PlanColumn({
       <div className="flex items-center justify-between">
         <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
           <Icon
-            name={tone === 'emerald' ? 'spark' : 'shield'}
+            name={tone === 'slate' ? 'shield' : 'spark'}
             className="h-3 w-3"
           />
           {label}
@@ -272,6 +357,13 @@ function PlanColumn({
         </p>
       )}
 
+      {option.revision && (
+        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10px] leading-relaxed text-amber-900">
+          <span className="font-semibold">What changed: </span>
+          {option.revision.note}
+        </p>
+      )}
+
       <p className="mt-2 line-clamp-2 text-[10px] leading-relaxed text-slate-400">
         {option.emailSubject}
       </p>
@@ -290,7 +382,7 @@ function PlanColumn({
           ? 'Selected'
           : busy
             ? 'Saving...'
-            : `Use ${option.path === 'ai' ? 'AI' : 'code'} plan`}
+            : `Use ${shortLabel} plan`}
       </button>
     </div>
   );
